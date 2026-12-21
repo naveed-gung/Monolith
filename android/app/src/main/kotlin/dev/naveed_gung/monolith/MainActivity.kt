@@ -2,10 +2,13 @@ package dev.naveed_gung.monolith
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import androidx.core.content.FileProvider
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.net.Inet4Address
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 
@@ -18,6 +21,35 @@ class MainActivity : AudioServiceActivity() {
     private var mediaImportHandler: MediaImportHandler? = null
     private var sharedAudioHandler: SharedAudioHandler? = null
     private var multicastLock: WifiManager.MulticastLock? = null
+
+    /// IPv4 address + prefix of every Wi-Fi/Ethernet network, plus whether a
+    /// VPN is up. Dart's NetworkInterface.list can come back empty on newer
+    /// Android releases, and discovery needs the real prefix (not a /24 guess)
+    /// to aim its directed broadcast. A VPN can capture LAN traffic, so the
+    /// Share hub warns about it instead of silently finding nothing.
+    @Suppress("DEPRECATION") // allNetworks: no non-callback replacement below API 31.
+    private fun localNetworks(): Map<String, Any> {
+        val cm = applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return mapOf("addresses" to emptyList<String>(), "vpn" to false)
+        val addresses = mutableListOf<String>()
+        var vpn = false
+        for (network in cm.allNetworks) {
+            val caps = cm.getNetworkCapabilities(network) ?: continue
+            if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                vpn = true
+                continue
+            }
+            if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            ) continue
+            val link = cm.getLinkProperties(network) ?: continue
+            for (linkAddress in link.linkAddresses) {
+                val ip = linkAddress.address as? Inet4Address ?: continue
+                addresses += "${ip.hostAddress}/${linkAddress.prefixLength}"
+            }
+        }
+        return mapOf("addresses" to addresses, "vpn" to vpn)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -44,6 +76,11 @@ class MainActivity : AudioServiceActivity() {
                     result.success(null)
                 } catch (error: Exception) {
                     result.error("multicast_lock", error.message, null)
+                }
+                "localNetworks" -> try {
+                    result.success(localNetworks())
+                } catch (error: Exception) {
+                    result.error("local_networks", error.message, null)
                 }
                 else -> result.notImplemented()
             }

@@ -23,35 +23,17 @@ Map<String, Object?> _fixtures() {
 Uint8List _audio() {
   final wav = BytesBuilder()
     ..add('RIFF'.codeUnits)
-    ..add(
-      Uint8List(4)..buffer.asByteData().setUint32(0, 16036, Endian.little),
-    )
+    ..add(Uint8List(4)..buffer.asByteData().setUint32(0, 16036, Endian.little))
     ..add('WAVEfmt '.codeUnits)
-    ..add(
-      Uint8List(4)..buffer.asByteData().setUint32(0, 16, Endian.little),
-    )
-    ..add(
-      Uint8List(2)..buffer.asByteData().setUint16(0, 1, Endian.little),
-    )
-    ..add(
-      Uint8List(2)..buffer.asByteData().setUint16(0, 1, Endian.little),
-    )
-    ..add(
-      Uint8List(4)..buffer.asByteData().setUint32(0, 8000, Endian.little),
-    )
-    ..add(
-      Uint8List(4)..buffer.asByteData().setUint32(0, 16000, Endian.little),
-    )
-    ..add(
-      Uint8List(2)..buffer.asByteData().setUint16(0, 2, Endian.little),
-    )
-    ..add(
-      Uint8List(2)..buffer.asByteData().setUint16(0, 16, Endian.little),
-    )
+    ..add(Uint8List(4)..buffer.asByteData().setUint32(0, 16, Endian.little))
+    ..add(Uint8List(2)..buffer.asByteData().setUint16(0, 1, Endian.little))
+    ..add(Uint8List(2)..buffer.asByteData().setUint16(0, 1, Endian.little))
+    ..add(Uint8List(4)..buffer.asByteData().setUint32(0, 8000, Endian.little))
+    ..add(Uint8List(4)..buffer.asByteData().setUint32(0, 16000, Endian.little))
+    ..add(Uint8List(2)..buffer.asByteData().setUint16(0, 2, Endian.little))
+    ..add(Uint8List(2)..buffer.asByteData().setUint16(0, 16, Endian.little))
     ..add('data'.codeUnits)
-    ..add(
-      Uint8List(4)..buffer.asByteData().setUint32(0, 16000, Endian.little),
-    );
+    ..add(Uint8List(4)..buffer.asByteData().setUint32(0, 16000, Endian.little));
   final bytes = wav.toBytes();
   final out = Uint8List(16044);
   out.setRange(0, bytes.length, bytes);
@@ -70,10 +52,7 @@ Future<(NearbyChannel, NearbyChannel)> _socketPair({
   NearbyCancel? bCancel,
 }) async {
   final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-  final a = await Socket.connect(
-    InternetAddress.loopbackIPv4,
-    server.port,
-  );
+  final a = await Socket.connect(InternetAddress.loopbackIPv4, server.port);
   final b = await server.first;
   unawaited(server.close());
   return (
@@ -91,21 +70,13 @@ void main() {
       expect(fixtures['maximumSongBytes'], nearbyMaxSongBytes);
       expect(nearbyCheckHello(fixtures['hello']), isTrue);
       NearbyOffer.parse(fixtures['offer']);
-      for (final message in [
-        'hello',
-        'offer',
-        'accept',
-        'decline',
-        'saved',
-      ]) {
+      for (final message in ['hello', 'offer', 'accept', 'decline', 'saved']) {
         final encoded = nearbyEncodeControl(
           Map<String, Object?>.from(fixtures[message] as Map),
         );
         final length = ByteData.sublistView(encoded).getUint32(0);
         expect(length, encoded.length - 4);
-        final decoded = nearbyDecodeControl(
-          encoded.sublist(4),
-        ) as Map;
+        final decoded = nearbyDecodeControl(encoded.sublist(4)) as Map;
         for (final entry
             in (fixtures[message] as Map).cast<String, Object?>().entries) {
           expect(decoded[entry.key], entry.value);
@@ -119,11 +90,11 @@ void main() {
         nearbyCheckHello({'type': 'hello', 'app': 'other', 'version': 1}),
         isFalse,
       );
+      expect(nearbyCheckHello({...nearbyHello, 'extra': true}), isFalse);
       expect(
-        nearbyCheckHello({...nearbyHello, 'extra': true}),
+        nearbyCheckHello({'type': 'hello', 'app': 'monolith-music'}),
         isFalse,
       );
-      expect(nearbyCheckHello({'type': 'hello', 'app': 'monolith-music'}), isFalse);
       expect(nearbyCheckHello('not a map'), isFalse);
     });
 
@@ -194,8 +165,13 @@ void main() {
     });
 
     test('local IPv4 filter matches lan.rs', () {
-      for (final ip in ['127.0.0.1', '10.0.0.5', '172.16.3.4', '192.168.1.9',
-          '169.254.1.1']) {
+      for (final ip in [
+        '127.0.0.1',
+        '10.0.0.5',
+        '172.16.3.4',
+        '192.168.1.9',
+        '169.254.1.1',
+      ]) {
         expect(nearbyLocalAddress(InternetAddress(ip)), isTrue, reason: ip);
       }
       for (final ip in ['8.8.8.8', '172.15.0.1', '192.167.0.1', '11.0.0.1']) {
@@ -294,7 +270,7 @@ void main() {
       }
     });
 
-    test('scan ignores this device's own responder', () async {
+    test("scan ignores this device's own responder", () async {
       final cancel = NearbyCancel();
       final responder = await NearbyDiscoveryResponder.start(
         port: 45232,
@@ -322,7 +298,17 @@ void main() {
         nearbyArtworkKind([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
         'png',
       );
-      expect(nearbyArtworkKind([...'RIFF'.codeUnits, 0, 0, 0, 0, ...'WEBP'.codeUnits]), 'webp');
+      expect(
+        nearbyArtworkKind([
+          ...'RIFF'.codeUnits,
+          0,
+          0,
+          0,
+          0,
+          ...'WEBP'.codeUnits,
+        ]),
+        'webp',
+      );
       expect(nearbyArtworkKind('hello world!'.codeUnits), isNull);
     });
 
@@ -351,15 +337,16 @@ void main() {
     });
 
     test('malformed artwork is dropped, the song offer survives', () {
-      final json = NearbyOffer(
-        name: 'a.mp3',
-        title: 'A',
-        size: 10,
-        sha256: 'a' * 64,
-      ).toJson()
-        ..['artwork_size'] = 9 * 1024 * 1024
-        ..['artwork_sha256'] = 'b' * 64
-        ..['artwork_ext'] = 'gif';
+      final json =
+          NearbyOffer(
+              name: 'a.mp3',
+              title: 'A',
+              size: 10,
+              sha256: 'a' * 64,
+            ).toJson()
+            ..['artwork_size'] = 9 * 1024 * 1024
+            ..['artwork_sha256'] = 'b' * 64
+            ..['artwork_ext'] = 'gif';
       final parsed = NearbyOffer.parse(json);
       expect(parsed.hasArtwork, isFalse);
       expect(parsed.size, 10);
@@ -393,9 +380,8 @@ void main() {
               channel!,
               inbox,
               consent: (_, _) async => true,
-              publish: (staged, name) async => staged.copy(
-                '${inbox.path}${Platform.pathSeparator}$name',
-              ),
+              publish: (staged, name) async =>
+                  staged.copy('${inbox.path}${Platform.pathSeparator}$name'),
               import: (_) async {},
             );
             serverDone.complete(published);
@@ -428,60 +414,56 @@ void main() {
     });
 
     for (final receiverSupportsArtwork in [true, false]) {
-      test(
-        'cover art travels with the song '
-        '(receiver supports artwork: $receiverSupportsArtwork)',
-        () async {
-          final dir = await tempDir();
-          try {
-            final source = File('${dir.path}${Platform.pathSeparator}song.wav')
-              ..writeAsBytesSync(_audio());
-            final cover = File('${dir.path}${Platform.pathSeparator}song.jpg')
-              ..writeAsBytesSync(_jpeg());
-            final offer = await nearbyOfferForFile(
-              source,
-              'Art song',
-              artwork: cover,
-            );
-            expect(offer.hasArtwork, isTrue);
-            expect(offer.artworkExt, 'jpg');
-            final inbox = await Directory(
-              '${dir.path}${Platform.pathSeparator}inbox',
-            ).create();
-            final (client, server) = await _socketPair();
-            Uint8List? savedArt;
-            String? savedExt;
-            final received = nearbyReceive(
-              server,
-              inbox,
-              consent: (_, _) async => true,
-              publish: (staged, name) async => staged.copy(
-                '${inbox.path}${Platform.pathSeparator}$name',
-              ),
-              saveArtwork: receiverSupportsArtwork
-                  ? (_, bytes, ext) async {
-                      savedArt = bytes;
-                      savedExt = ext;
-                    }
-                  : null,
-              import: (_) async {},
-            );
-            await nearbySend(client, source, offer, artwork: cover);
-            final published = await received;
-            expect(await published.readAsBytes(), _audio());
-            if (receiverSupportsArtwork) {
-              expect(savedArt, _jpeg());
-              expect(savedExt, 'jpg');
-            } else {
-              expect(savedArt, isNull);
-            }
-            await client.close();
-            await server.close();
-          } finally {
-            await dir.delete(recursive: true);
+      test('cover art travels with the song '
+          '(receiver supports artwork: $receiverSupportsArtwork)', () async {
+        final dir = await tempDir();
+        try {
+          final source = File('${dir.path}${Platform.pathSeparator}song.wav')
+            ..writeAsBytesSync(_audio());
+          final cover = File('${dir.path}${Platform.pathSeparator}song.jpg')
+            ..writeAsBytesSync(_jpeg());
+          final offer = await nearbyOfferForFile(
+            source,
+            'Art song',
+            artwork: cover,
+          );
+          expect(offer.hasArtwork, isTrue);
+          expect(offer.artworkExt, 'jpg');
+          final inbox = await Directory(
+            '${dir.path}${Platform.pathSeparator}inbox',
+          ).create();
+          final (client, server) = await _socketPair();
+          Uint8List? savedArt;
+          String? savedExt;
+          final received = nearbyReceive(
+            server,
+            inbox,
+            consent: (_, _) async => true,
+            publish: (staged, name) async =>
+                staged.copy('${inbox.path}${Platform.pathSeparator}$name'),
+            saveArtwork: receiverSupportsArtwork
+                ? (_, bytes, ext) async {
+                    savedArt = bytes;
+                    savedExt = ext;
+                  }
+                : null,
+            import: (_) async {},
+          );
+          await nearbySend(client, source, offer, artwork: cover);
+          final published = await received;
+          expect(await published.readAsBytes(), _audio());
+          if (receiverSupportsArtwork) {
+            expect(savedArt, _jpeg());
+            expect(savedExt, 'jpg');
+          } else {
+            expect(savedArt, isNull);
           }
-        },
-      );
+          await client.close();
+          await server.close();
+        } finally {
+          await dir.delete(recursive: true);
+        }
+      });
     }
 
     test('TLS rejects a changed certificate', () async {
@@ -534,9 +516,7 @@ void main() {
           ).create();
           final receiverCancel = NearbyCancel();
           if (scenario == 'cancel') receiverCancel.cancel();
-          final (client, server) = await _socketPair(
-            bCancel: receiverCancel,
-          );
+          final (client, server) = await _socketPair(bCancel: receiverCancel);
           final serverDone = Completer<bool>();
           unawaited(
             () async {
@@ -565,16 +545,15 @@ void main() {
           // closing the socket, so the sender must be unblocked by destroy.
           final sendFailed = scenario == 'partial'
               ? Future.value(true)
-              : nearbySend(client, source, offer)
-                    .then((_) => false)
-                    .catchError((Object _) => true);
+              : nearbySend(
+                  client,
+                  source,
+                  offer,
+                ).then((_) => false).catchError((Object _) => true);
 
           if (scenario == 'partial') {
             await client.writeControl(nearbyHello);
-            expect(
-              nearbyCheckHello(await client.readControl()),
-              isTrue,
-            );
+            expect(nearbyCheckHello(await client.readControl()), isTrue);
             await client.writeControl(offer.toJson());
             expect((await client.readControl())['type'], 'accept');
             client.socket.add('short'.codeUnits);
@@ -600,5 +579,94 @@ void main() {
         }
       });
     }
+  });
+
+  group('discovery targets', () {
+    test('directed broadcast follows the real prefix', () {
+      expect(
+        NearbyLocalNetwork(InternetAddress('192.168.10.23'), 24).broadcast,
+        InternetAddress('192.168.10.255'),
+      );
+      expect(
+        NearbyLocalNetwork(InternetAddress('10.0.5.9'), 22).broadcast,
+        InternetAddress('10.0.7.255'),
+      );
+      expect(
+        NearbyLocalNetwork(InternetAddress('172.20.1.2'), 16).broadcast,
+        InternetAddress('172.20.255.255'),
+      );
+      // Unusable prefix: assume /24.
+      expect(
+        NearbyLocalNetwork(InternetAddress('192.168.1.7'), 32).broadcast,
+        InternetAddress('192.168.1.255'),
+      );
+    });
+
+    test('sweep covers the own /24 without self, network or broadcast', () {
+      final sweep = NearbyLocalNetwork(
+        InternetAddress('192.168.10.23'),
+        16,
+      ).sweep;
+      expect(sweep, hasLength(253));
+      expect(sweep.first, InternetAddress('192.168.10.1'));
+      expect(sweep.last, InternetAddress('192.168.10.254'));
+      expect(sweep, isNot(contains(InternetAddress('192.168.10.23'))));
+    });
+
+    test('small subnets sweep only their own hosts', () {
+      final sweep = NearbyLocalNetwork(InternetAddress('10.1.1.5'), 29).sweep;
+      expect(sweep.map((a) => a.address), [
+        '10.1.1.1',
+        '10.1.1.2',
+        '10.1.1.3',
+        '10.1.1.4',
+        '10.1.1.6',
+      ]);
+    });
+
+    test('manual hosts are repeated every burst, sweep sent once', () {
+      final targets = nearbyDiscoveryTargets(
+        [NearbyLocalNetwork(InternetAddress('192.168.10.23'), 24)],
+        extra: [InternetAddress('192.168.10.50')],
+      );
+      expect(targets.broadcast.map((a) => a.address), [
+        '255.255.255.255',
+        '192.168.10.50',
+        '192.168.10.255',
+      ]);
+      expect(targets.sweep, hasLength(253));
+    });
+
+    test('manual host accepts private IPv4 only', () {
+      expect(
+        nearbyParseManualHost(' 192.168.1.20 '),
+        InternetAddress('192.168.1.20'),
+      );
+      expect(nearbyParseManualHost('10.0.0.4'), isNotNull);
+      expect(nearbyParseManualHost('127.0.0.1'), isNull);
+      expect(nearbyParseManualHost('8.8.8.8'), isNull);
+      expect(nearbyParseManualHost('laptop.local'), isNull);
+      expect(nearbyParseManualHost('fe80::1'), isNull);
+      expect(nearbyParseManualHost(''), isNull);
+    });
+
+    test('scan finds a responder reached only by a manual target', () async {
+      final cancel = NearbyCancel();
+      final responder = await NearbyDiscoveryResponder.start(
+        port: 45233,
+        alias: 'Manual Device',
+        fingerprint: 'd' * 64,
+      );
+      try {
+        final peers = await nearbyDiscover(
+          cancel: cancel,
+          targets: NearbyTargets(broadcast: [InternetAddress.loopbackIPv4]),
+        );
+        expect(peers.map((p) => p.fingerprint), ['d' * 64]);
+      } finally {
+        await responder.close();
+        cancel.cancel();
+      }
+    });
   });
 }

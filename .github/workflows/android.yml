@@ -1,11 +1,20 @@
-name: Android Build & Release
+# ############################################################################
+# ##                                                                        ##
+# ##   ANDROID CI IS TURNED OFF (2026-12-21, from v1.5.4 onward).           ##
+# ##                                                                        ##
+# ##   Release APKs are built LOCALLY (flutter build apk --release with     ##
+# ##   android/key.properties) and uploaded to GitHub Releases by hand      ##
+# ##   (gh release create/upload). Push and tag triggers are removed and    ##
+# ##   the workflow is disabled on GitHub so it can never overwrite a       ##
+# ##   locally built monolith.apk.                                          ##
+# ##                                                                        ##
+# ##   Kept only for a manual one-off run. Do NOT re-add push or tag        ##
+# ##   triggers without the owner's explicit decision.                      ##
+# ##                                                                        ##
+# ############################################################################
+name: Android Build & Release (CI OFF — built locally)
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:

@@ -23,6 +23,29 @@ class NearbyPlatform {
     }
   }
 
+  /// Android only: `ip/prefix` of each Wi-Fi/Ethernet network and whether a
+  /// VPN is up. Returns null where the platform has no such call (iOS,
+  /// tests); callers then fall back to `NetworkInterface.list`.
+  static Future<({List<String> addresses, bool vpn})?> localNetworks() async {
+    try {
+      final raw = await _channel.invokeMapMethod<String, Object?>(
+        'localNetworks',
+      );
+      if (raw == null) return null;
+      final addresses = raw['addresses'];
+      return (
+        addresses: addresses is List
+            ? addresses.whereType<String>().toList()
+            : const <String>[],
+        vpn: raw['vpn'] == true,
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
   static Future<void> releaseMulticastLock() async {
     if (!_held) return;
     _held = false;

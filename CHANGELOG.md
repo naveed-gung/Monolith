@@ -2,6 +2,13 @@
 
 All notable changes to Monolith are documented here.
 
+## [1.5.4] — 2026-12-21
+
+- **iOS builds are discontinued. Monolith ships for Android only from this release on.** No IPA is attached; the iOS CI workflow is turned off.
+- Wi-Fi sharing finds devices on more networks: the phone reads its real Wi-Fi/Ethernet address and prefix from Android (Dart's interface list can be empty on newer Android), sends the directed broadcast every burst and sweeps the subnet in paced chunks instead of one burst that overflowed the send buffer.
+- Share hub shows this phone's IP, a "Not on Wi-Fi" state and a VPN warning, and adds **Connect by IP** (up to 5 remembered private IPv4 hosts) for networks that block discovery. Monolith Desktop 0.7.6 shows the address to type.
+- Premium touch pass: spring press feedback on buttons and cards, a mini player that follows the finger (up opens, down hides, sideways skips), swipe the artwork to change track, drag-to-seek with a growing scrubber, pull down anywhere in the player to close, animated play/pause and nav indicators, a consistent haptic vocabulary, and platform page transitions (predictive back on Android). Honors reduce-animations.
+
 ## [1.5.3] — 2026-11-22
 
 - One Share hub, reachable from the Library header and every song's Share sheet: this phone is visible to nearby Monolith devices while the hub is open (no separate Receive step), with a live device list, multi-song sending, per-song progress and an approval prompt for incoming songs.

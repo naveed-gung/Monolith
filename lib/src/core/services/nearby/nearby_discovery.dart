@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'nearby_channel.dart';
+import 'nearby_platform.dart';
 import 'nearby_wire.dart';
 
 /// Opt-in UDP discovery on port 45881, matching `lan.rs` exactly. The query is
@@ -68,53 +69,159 @@ NearbyPeer? nearbyParsePeer(
   );
 }
 
-/// Where a scan sends its query: the limited broadcast, each private IPv4
-/// interface's /24 directed broadcast, and a unicast sweep of that /24.
-/// Directed broadcast survives Windows/VPN adapters that swallow
-/// 255.255.255.255; the unicast sweep reaches iOS devices (no multicast
-/// entitlement) and routers that filter broadcast entirely.
-Future<List<InternetAddress>> nearbyDiscoveryTargets() async {
-  final broadcast = <InternetAddress>[InternetAddress('255.255.255.255')];
-  final sweep = <InternetAddress>[];
-  final seenPrefixes = <String>{};
+/// One private IPv4 network this device sits on.
+class NearbyLocalNetwork {
+  const NearbyLocalNetwork(this.address, this.prefixLength);
+
+  final InternetAddress address;
+  final int prefixLength;
+
+  /// Directed broadcast of this subnet; a /24 is assumed when the prefix is
+  /// unusable (unknown, host route, or wider than /8).
+  InternetAddress get broadcast {
+    final prefix = prefixLength >= 8 && prefixLength <= 30 ? prefixLength : 24;
+    final ip = _ipv4ToInt(address);
+    final mask = (0xffffffff << (32 - prefix)) & 0xffffffff;
+    return _intToIpv4((ip & mask) | (~mask & 0xffffffff));
+  }
+
+  /// Unicast sweep targets: every other host of this subnet when it is a /24
+  /// or smaller, otherwise only this device's own /24 (a /16 is 65k hosts).
+  List<InternetAddress> get sweep {
+    final prefix = prefixLength >= 24 && prefixLength <= 30 ? prefixLength : 24;
+    final ip = _ipv4ToInt(address);
+    final mask = (0xffffffff << (32 - prefix)) & 0xffffffff;
+    final network = ip & mask;
+    final last = network | (~mask & 0xffffffff);
+    return [
+      for (var host = network + 1; host < last; host++)
+        if (host != ip) _intToIpv4(host),
+    ];
+  }
+
+  @override
+  String toString() => '${address.address}/$prefixLength';
+}
+
+int _ipv4ToInt(InternetAddress address) {
+  final b = address.rawAddress;
+  return (b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3];
+}
+
+InternetAddress _intToIpv4(int value) => InternetAddress(
+  '${(value >> 24) & 255}.${(value >> 16) & 255}.${(value >> 8) & 255}.${value & 255}',
+);
+
+/// This device's private, non-loopback IPv4 networks and whether a VPN is up.
+/// Android asks `ConnectivityManager` (real prefix, works where
+/// `NetworkInterface.list` comes back empty); everything found by
+/// `NetworkInterface.list` is merged in too so a phone hotspot still counts.
+Future<({List<NearbyLocalNetwork> networks, bool vpn})>
+nearbyLocalNetworks() async {
+  final networks = <NearbyLocalNetwork>[];
+  final seen = <String>{};
+  void add(InternetAddress address, int prefix) {
+    final b = address.rawAddress;
+    if (address.type != InternetAddressType.IPv4 ||
+        b[0] == 127 ||
+        !nearbyLocalAddress(address) ||
+        !seen.add(address.address)) {
+      return;
+    }
+    networks.add(NearbyLocalNetwork(address, prefix));
+  }
+
+  final platform = await NearbyPlatform.localNetworks();
+  for (final entry in platform?.addresses ?? const <String>[]) {
+    final slash = entry.indexOf('/');
+    final ip = InternetAddress.tryParse(
+      slash == -1 ? entry : entry.substring(0, slash),
+    );
+    final prefix = slash == -1
+        ? 24
+        : int.tryParse(entry.substring(slash + 1)) ?? 24;
+    if (ip != null) add(ip, prefix);
+  }
   try {
     final interfaces = await NetworkInterface.list(
       type: InternetAddressType.IPv4,
     );
     for (final interface in interfaces) {
       for (final address in interface.addresses) {
-        final b = address.rawAddress;
-        if (b[0] == 127 || !nearbyLocalAddress(address)) continue;
-        final prefix = '${b[0]}.${b[1]}.${b[2]}';
-        // Bound the sweep: a phone/desktop rarely has more than a couple of
-        // real LAN interfaces, and every /24 costs 254 datagrams.
-        if (seenPrefixes.length >= 3 || !seenPrefixes.add(prefix)) continue;
-        broadcast.add(InternetAddress('$prefix.255'));
-        for (var host = 1; host < 255; host++) {
-          if (host != b[3]) sweep.add(InternetAddress('$prefix.$host'));
-        }
+        add(address, 24);
       }
     }
   } on SocketException {
-    // Interface enumeration unavailable: fall back to limited broadcast.
+    // Interface enumeration unavailable: keep what the platform reported.
   }
-  return [...broadcast, ...sweep];
+  return (networks: networks, vpn: platform?.vpn ?? false);
 }
 
-/// One 2-second scan (lan.rs `discover`). The query burst is repeated three
-/// times inside the window because UDP is lossy on Wi-Fi. Cancellation is
-/// polled on every datagram and timer tick. [ignoreFingerprint] drops this
-/// device's own responder from the results.
+/// Parses a hand-typed host for "Connect by IP": a private IPv4 address
+/// only, never loopback, never a hostname (no DNS lookups from this screen).
+InternetAddress? nearbyParseManualHost(String text) {
+  final address = InternetAddress.tryParse(text.trim());
+  if (address == null ||
+      address.type != InternetAddressType.IPv4 ||
+      address.rawAddress[0] == 127 ||
+      !nearbyLocalAddress(address)) {
+    return null;
+  }
+  return address;
+}
+
+/// Where a scan sends its query. [broadcast] is repeated on every burst; the
+/// unicast [sweep] goes out once per scan, paced, because hundreds of
+/// datagrams to absent hosts sit in the kernel waiting for ARP and fill the
+/// socket send buffer, after which every later send (including the
+/// broadcasts) silently fails.
+class NearbyTargets {
+  const NearbyTargets({required this.broadcast, this.sweep = const []});
+
+  final List<InternetAddress> broadcast;
+  final List<InternetAddress> sweep;
+}
+
+/// Limited broadcast, each network's directed broadcast, any [extra]
+/// (manually added) hosts, and a unicast sweep. Directed broadcast survives
+/// Windows/VPN adapters that swallow 255.255.255.255; the sweep reaches iOS
+/// devices (no multicast entitlement) and routers that filter broadcast.
+NearbyTargets nearbyDiscoveryTargets(
+  List<NearbyLocalNetwork> networks, {
+  List<InternetAddress> extra = const [],
+}) {
+  final broadcast = <InternetAddress>[
+    InternetAddress('255.255.255.255'),
+    ...extra,
+  ];
+  final sweep = <InternetAddress>[];
+  // Bound the sweep: a device rarely has more than a couple of real LAN
+  // interfaces, and every /24 costs 253 datagrams.
+  for (final network in networks.take(3)) {
+    broadcast.add(network.broadcast);
+    sweep.addAll(network.sweep);
+  }
+  return NearbyTargets(broadcast: broadcast, sweep: sweep);
+}
+
+/// One 2-second scan (lan.rs `discover`). Broadcast targets are repeated
+/// three times inside the window because UDP is lossy on Wi-Fi; the sweep is
+/// sent once, in small paced chunks. Cancellation is polled on every datagram
+/// and timer tick. [ignoreFingerprint] drops this device's own responder.
+/// Throws a [SocketException] when not a single query could be sent, so the
+/// UI can say "no network" instead of an endless "searching".
 Future<List<NearbyPeer>> nearbyDiscover({
   required NearbyCancel cancel,
   InternetAddress? broadcastAddress,
+  NearbyTargets? targets,
   Duration window = const Duration(seconds: 2),
   int maxPeers = nearbyMaxPeers,
   String? ignoreFingerprint,
 }) async {
-  final targets = broadcastAddress != null
-      ? [broadcastAddress]
-      : await nearbyDiscoveryTargets();
+  final plan = broadcastAddress != null
+      ? NearbyTargets(broadcast: [broadcastAddress])
+      : targets ??
+            nearbyDiscoveryTargets((await nearbyLocalNetworks()).networks);
   final socket = await RawDatagramSocket.bind(
     InternetAddress.anyIPv4,
     0,
@@ -122,7 +229,10 @@ Future<List<NearbyPeer>> nearbyDiscover({
   );
   try {
     socket.broadcastEnabled = true;
-    final nonceBytes = List<int>.generate(16, (_) => Random.secure().nextInt(256));
+    final nonceBytes = List<int>.generate(
+      16,
+      (_) => Random.secure().nextInt(256),
+    );
     final nonce = nearbyHex(nonceBytes);
     final query = utf8.encode(
       jsonEncode({
@@ -132,21 +242,41 @@ Future<List<NearbyPeer>> nearbyDiscover({
         'nonce': nonce,
       }),
     );
-    void burst() {
-      for (final target in targets) {
-        try {
-          socket.send(query, target, nearbyDiscoveryPort);
-        } on SocketException {
-          // Unreachable subnet/adapter: keep trying the remaining targets.
+    var delivered = 0;
+    bool sendTo(InternetAddress target) {
+      try {
+        // 0 means the send buffer is full (EAGAIN): Dart does not throw.
+        if (socket.send(query, target, nearbyDiscoveryPort) > 0) {
+          delivered++;
+          return true;
         }
+      } on SocketException {
+        // Unreachable subnet/adapter: keep trying the remaining targets.
+      }
+      return false;
+    }
+
+    void burst() {
+      for (final target in plan.broadcast) {
+        sendTo(target);
       }
     }
 
-    burst();
-    final repeats = [
-      Timer(window * 0.3, burst),
-      Timer(window * 0.6, burst),
-    ];
+    Future<void> sweep() async {
+      const chunk = 24;
+      for (var i = 0; i < plan.sweep.length; i += chunk) {
+        if (cancel.cancelled) return;
+        for (final target in plan.sweep.skip(i).take(chunk)) {
+          if (!sendTo(target)) {
+            // Let queued datagrams drain once, then retry this host.
+            await Future<void>.delayed(const Duration(milliseconds: 15));
+            sendTo(target);
+          }
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 4));
+      }
+    }
+
     final ignored = ignoreFingerprint?.toLowerCase();
     final peers = <NearbyPeer>[];
     final seen = <String>{};
@@ -168,9 +298,7 @@ Future<List<NearbyPeer>> nearbyDiscover({
           continue;
         }
         final peer = nearbyParsePeer(decoded, source, nonce);
-        if (peer != null &&
-            peer.fingerprint != ignored &&
-            seen.add(peer.id)) {
+        if (peer != null && peer.fingerprint != ignored && seen.add(peer.id)) {
           peers.add(peer);
           if (peers.length >= maxPeers && !done.isCompleted) {
             done.complete();
@@ -179,12 +307,16 @@ Future<List<NearbyPeer>> nearbyDiscover({
         }
       }
     });
+    burst();
+    final repeats = [Timer(window * 0.3, burst), Timer(window * 0.6, burst)];
     try {
-      await Future.any([
-        done.future,
-        Future.delayed(window),
-        cancel.onCancel,
-      ]);
+      await sweep();
+      if (delivered == 0) {
+        throw const SocketException(
+          'This device cannot send on the local network',
+        );
+      }
+      await Future.any([done.future, Future.delayed(window), cancel.onCancel]);
     } finally {
       for (final timer in repeats) {
         timer.cancel();

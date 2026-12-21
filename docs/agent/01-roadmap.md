@@ -3,7 +3,7 @@ touched anything related, bump last-verified, and append to SESSIONS.md.
 Rules: docs/agent/PROTOCOL.md -->
 ---
 doc: 01-roadmap
-last-verified: 2026-11-22
+last-verified: 2026-12-21
 verified-by: claude-code
 ---
 
@@ -16,6 +16,12 @@ task below came from reading the code or running the tooling — no filler.
 
 | ID | Title | Priority | Effort | Status | Last touched |
 |----|-------|----------|--------|--------|--------------|
+| TASK-20 | Wi-Fi discovery hardening: real prefix, paced sweep, VPN warning, Connect by IP | P1 | M | IN-PROGRESS | 2026-12-21 |
+| TASK-21 | Android 17 `ACCESS_LOCAL_NETWORK` runtime permission before targetSdk 37 | P2 | S | TODO | 2026-12-21 |
+| TASK-22 | `test/nearby_test.dart` loopback tests collide with a running desktop Monolith on UDP 45881 | P3 | S | TODO | 2026-12-21 |
+| TASK-23 | Premium touch pass: `Pressable`, finger-tracking mini player / artwork / sheet, scrub-then-seek, haptic vocabulary | P1 | L | IN-PROGRESS | 2026-12-21 |
+| TASK-24 | `widget_test.dart` "expanded import activity" fails on HEAD (title width 134 < 160 at 320 px) | P3 | S | TODO | 2026-12-21 |
+| TASK-25 | iOS builds discontinued + all CI off: Android-only releases built locally from v1.5.4; `ios.yml`/`android.yml` triggers removed + disabled | P1 | S | DONE | 2026-12-21 |
 | TASK-19 | CI pins the Flutter version (stable 3.50.1 broke the Android Gradle build) | P1 | S | DONE | 2026-11-22 |
 | TASK-18 | Share hub: one screen, always discoverable, cover art, reliable discovery | P1 | L | IN-PROGRESS | 2026-11-22 |
 | TASK-13 | Monolith app Wi-Fi sharing (send + receive, desktop-compatible) | P1 | L | DONE | 2026-11-10 |
@@ -37,6 +43,85 @@ task below came from reading the code or running the tooling — no filler.
 | TASK-05 | Custom shuffle/repeat on the iOS Lock Screen | P3 | M | DROPPED | 2026-09-19 |
 
 ## Tasks
+
+### TASK-20 Wi-Fi discovery hardening
+
+Symptom (2026-12-21): desktop on Wi-Fi + phone Share hub open → neither lists the other.
+Desktop responder verified working from the laptop (Python probe got a reply on 45881 via
+directed broadcast). The phone side was not tested on a device, so the root cause is still unconfirmed.
+Laptop findings: Cloudflare WARP owns the 255.255.255.255 route (limited broadcast lost),
+and the Wi-Fi profile is Public.
+
+Done in code (uncommitted):
+- `MainActivity.kt` `monolith/nearby` → `localNetworks`: ConnectivityManager Wi-Fi/Ethernet
+  IPv4 + prefix, `vpn` flag. Dart's `NetworkInterface.list` can return empty on newer Android.
+- `nearby_discovery.dart`: `NearbyLocalNetwork` (prefix-correct directed broadcast),
+  `NearbyTargets` (broadcast repeated each burst; the /24 sweep is sent once, paced 24 per chunk;
+  previously about 760 datagrams fired blind, filling the sndbuf so later sends returned 0
+  silently). Throws when zero sends succeed. `nearbyParseManualHost` accepts private IPv4 only.
+- `nearby_page.dart`: own IP shown, "Not on Wi-Fi" state, VPN warning, "Connect by IP"
+  (max 5 hosts, SharedPreferences `nearby.manualHosts`, queried every burst).
+- Tests: 6 new discovery-target tests. Also fixed an apostrophe that stopped the test file compiling.
+- Desktop counterpart (the Wi-Fi strip shows the LAN IP with a "Connect by IP → <ip>" hint) shipped in
+  Monolith-DE v0.7.6 (commit 4983d21, released by the desktop agent at the user's request).
+
+Remaining: on-device test (phone Share hub + desktop Wi-Fi; with and without WARP).
+
+### TASK-21 Android 17 local network permission
+
+Android 17 gates LAN sockets behind `ACCESS_LOCAL_NETWORK` (NEARBY_DEVICES group) only for
+targetSdk ≥ 37. Flutter currently defaults to 36, so the grant is implicit. Before bumping:
+declare the permission, request it at runtime on the Share hub, and handle denial.
+Ref: https://developer.android.com/privacy-and-security/local-network-permission
+
+### TASK-22 nearby tests vs running desktop app
+
+The desktop binds UDP 45881 exclusively. While it runs on the dev box, the 3 loopback
+responder tests fail with errno 10013. Fix: let `NearbyDiscoveryResponder.start`/`nearbyDiscover`
+accept a port for tests.
+
+### TASK-23 Premium touch and gesture pass
+
+**Why**: the app felt generic in the hand: the slow Material ripple, no press response on most
+controls, the gesture-only open/close fired on velocity with no tracking, and a seek bar that
+seeked on every frame.
+
+**Done (2026-12-21, needs a device feel-check)**:
+- Tokens (`AppMotion`): `spring` (SpringDescription), `durPress`/`durRelease`, `pressScale`/`pressScaleCard`,
+  `release` curve, `rubberBand()`.
+- `core/widgets/pressable.dart`: press-scale primitive with 48 dp hit floor, disabled
+  dim and semantics. It honours reduced motion.
+- Theme: `NoSplash` plus a flat highlight. iOS uses Cupertino transitions (edge swipe-back);
+  Android uses predictive back.
+- Player: swipe the artwork to skip (follows the finger, haptic at commit, spring
+  return), paused artwork sits back at 0.86, scrub-then-seek slider whose thumb grows while held,
+  tabular timers, animated play/pause glyph, toggle dot for shuffle/repeat (not colour-only), Lyrics hit area padded.
+- Shell: mini player tracks both axes (up opens, down hides, sideways skips), nav pill
+  indicator and press scale, sheet drag with rubber band, threshold haptic, velocity spring, and
+  pull-down-to-close from the player content.
+- AppCard: card-level press scale driven by the InkWell highlight.
+
+**Next**: library/songs tile swipe actions (queue/like) with the same arm-haptic pattern; long-press
+context preview on tiles; staggered list entrance; skeletons in place of spinners.
+
+### TASK-25 iOS builds discontinued (owner decision, 2026-12-21)
+
+Owner: "iphone builds wont be done from now on only android". From v1.5.4 releases carry
+`monolith.apk` only. `.github/workflows/ios.yml` keeps a banner, `workflow_dispatch` only,
+and is disabled on GitHub (`gh workflow disable`). README has an IMPORTANT banner; CHANGELOG
+notes it. iOS source stays in the repo (no deletion). The in-app updater on iOS now reports
+"No compatible release attached yet", which is expected. Do not re-add iOS triggers without
+the owner's decision. Android CI is off too (owner: "no android ci, since built here and pushed to github"):
+`android.yml` has the same banner, `workflow_dispatch` only, disabled on GitHub. Release flow
+is now local: bump `pubspec.yaml` + `AppUpdateService.currentVersion` + CHANGELOG →
+`flutter test` → `flutter build apk --release` (local `android/key.properties` keystore) →
+commit, tag `vX.Y.Z`, push → `gh release create` with `monolith.apk`. v1.5.4 was the
+first such release (Flutter 3.44.9 locally; CI had pinned 3.47.9).
+
+### TASK-24 pre-existing widget test failure
+
+`expanded import activity stays below narrow library header` fails on clean HEAD 1e35763
+(`title.width` 134, expected > 160, at 320 px wide). Not caused by TASK-20 or TASK-23.
 
 ### TASK-19 CI pins the Flutter version
 

@@ -197,6 +197,31 @@ class AppMotion {
   // or flutter_animate / a physics-based AnimationController.
   static const double springStiffness = 380;
   static const double springDamping = 28;
+
+  /// Critically-ish damped spring for anything released by a finger (sheet
+  /// settle, swipe snap-back, press release). Carries the gesture's velocity,
+  /// so a flick and a slow release both feel continuous.
+  static const SpringDescription spring = SpringDescription(
+    mass: 1,
+    stiffness: springStiffness,
+    damping: springDamping,
+  );
+
+  // Touch feedback. Press-in is near-instant (the finger must feel heard
+  // within one or two frames); release springs back slightly slower.
+  static const Duration durPress = Duration(milliseconds: 90);
+  static const Duration durRelease = Duration(milliseconds: 260);
+  static const double pressScale = 0.96; // buttons, icons
+  static const double pressScaleCard = 0.985; // large surfaces: tiles, cards
+  static const Curve release = Curves.easeOutBack; // tiny overshoot = "springy"
+
+  /// Rubber-band resistance past a gesture's limit (iOS overscroll feel):
+  /// returns how far the content moves for [overshoot] px of finger travel.
+  static double rubberBand(double overshoot, double dimension) {
+    if (overshoot <= 0 || dimension <= 0) return 0;
+    const c = 0.55;
+    return (1 - 1 / (overshoot * c / dimension + 1)) * dimension;
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../app/state/app_controller.dart';
@@ -10,6 +11,7 @@ import '../../../core/models/music_models.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/atmosphere.dart';
 import '../../../core/widgets/glass_panel.dart';
+import '../../../core/widgets/pressable.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../downloads/presentation/downloads_page.dart';
 import '../../library/presentation/library_page.dart';
@@ -221,19 +223,10 @@ class _MusicShellState extends State<MusicShell>
                     left: AppSpacing.lg,
                     right: AppSpacing.lg,
                     bottom: _kMiniPlayerGap,
-                    child: GestureDetector(
-                      onVerticalDragEnd: (details) {
-                        final velocity = details.primaryVelocity ?? 0;
-                        if (velocity > 200) {
-                          // Swiped down -> dismiss mini player
-                          controller.hapticLight();
-                          setState(() => _isMiniPlayerDismissed = true);
-                        } else if (velocity < -200) {
-                          // Swiped up -> open full player
-                          controller.hapticMedium();
-                          controller.openPlayer();
-                        }
-                      },
+                    child: _MiniPlayerGestures(
+                      controller: controller,
+                      onDismiss: () =>
+                          setState(() => _isMiniPlayerDismissed = true),
                       child: _MiniPlayer(
                         controller: controller,
                         track: miniTrack,
@@ -500,39 +493,61 @@ class _NavItem extends StatelessWidget {
       AppTab.search => AppIcons.navSearch(isSelected),
     };
 
+    final color = isSelected ? scheme.primary : scheme.onSurfaceVariant;
     return Semantics(
       button: true,
       selected: isSelected,
       label: label,
-      child: InkResponse(
+      child: Pressable(
         onTap: onTap,
-        radius: 32,
+        button: false,
+        scale: 0.9,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
           child: ExcludeSemantics(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AnimatedScale(
-                  scale: 1.0,
-                  duration: AppMotion.durFast,
-                  curve: AppMotion.standard,
-                  child: PhosphorIcon(
-                    key: Key('nav-${tab.name}-icon'),
-                    icon,
-                    size: 26,
-                    color: isSelected
-                        ? scheme.primary
-                        : scheme.onSurfaceVariant,
-                  ),
+                // Selected tab gets a soft accent pill behind the icon that
+                // grows in from the centre, and the icon pops slightly.
+                Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    AnimatedScale(
+                      scale: isSelected ? 1 : 0.4,
+                      duration: AppMotion.durMedium,
+                      curve: isSelected ? AppMotion.release : AppMotion.exit,
+                      child: AnimatedOpacity(
+                        opacity: isSelected ? 1 : 0,
+                        duration: AppMotion.durFast,
+                        child: Container(
+                          width: 56,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: scheme.primary.withValues(alpha: 0.14),
+                            borderRadius: AppRadii.all(AppRadii.pill),
+                          ),
+                        ),
+                      ),
+                    ),
+                    AnimatedScale(
+                      scale: isSelected ? 1.06 : 1.0,
+                      duration: AppMotion.durMedium,
+                      curve: AppMotion.release,
+                      child: PhosphorIcon(
+                        key: Key('nav-${tab.name}-icon'),
+                        icon,
+                        size: 24,
+                        color: color,
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 3),
                 AnimatedDefaultTextStyle(
                   duration: AppMotion.durFast,
                   style: Theme.of(context).textTheme.labelSmall!.copyWith(
-                    color: isSelected
-                        ? scheme.primary
-                        : scheme.onSurfaceVariant,
+                    color: color,
                     fontWeight: isSelected ? AppType.label : AppType.body,
                   ),
                   child: Text(
@@ -643,9 +658,8 @@ class _MiniPlayer extends StatelessWidget {
                             tooltip: 'Previous',
                           ),
                           _MiniButton(
-                            icon: controller.isPlaying
-                                ? AppIcons.pauseCircle
-                                : AppIcons.playCircle,
+                            icon: AppIcons.playCircle,
+                            playing: controller.isPlaying,
                             onPressed: track.canPlay
                                 ? () {
                                     controller.hapticMedium();
@@ -710,6 +724,7 @@ class _MiniButton extends StatelessWidget {
     required this.size,
     this.color,
     this.tooltip,
+    this.playing,
   });
 
   final PhosphorIconData icon;
@@ -718,15 +733,203 @@ class _MiniButton extends StatelessWidget {
   final Color? color;
   final String? tooltip;
 
+  /// Non-null = this is the play/pause toggle; the glyph animates between
+  /// the two states.
+  final bool? playing;
+
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return IconButton(
-      onPressed: onPressed,
-      tooltip: tooltip,
-      icon: PhosphorIcon(icon, size: size, color: color ?? scheme.onSurface),
-      padding: const EdgeInsets.all(AppSpacing.xs),
-      constraints: const BoxConstraints(minWidth: 48, minHeight: 48),
+    final c = color ?? Theme.of(context).colorScheme.onSurface;
+    final glyph = playing == null
+        ? PhosphorIcon(icon, size: size, color: c)
+        : PlayPauseGlyph(
+            playing: playing!,
+            color: c,
+            size: size,
+            circled: true,
+          );
+    final button = Pressable(
+      onTap: onPressed,
+      scale: 0.84,
+      semanticLabel: tooltip,
+      minSize: 44,
+      child: glyph,
+    );
+    return tooltip == null ? button : Tooltip(message: tooltip, child: button);
+  }
+}
+
+/// The mini player is a physical object: it follows the finger on both axes,
+/// resists with a rubber band, and commits on distance or a flick.
+///
+/// - Up: opens the full player (haptic when the pull is far enough).
+/// - Down: tucks the mini player away into the reveal pill.
+/// - Sideways: skips to the next / previous track, the panel sliding out and
+///   springing back like a card.
+/// Released short of a threshold, it springs home carrying the velocity.
+class _MiniPlayerGestures extends StatefulWidget {
+  const _MiniPlayerGestures({
+    required this.controller,
+    required this.onDismiss,
+    required this.child,
+  });
+
+  final MonolithController controller;
+  final VoidCallback onDismiss;
+  final Widget child;
+
+  @override
+  State<_MiniPlayerGestures> createState() => _MiniPlayerGesturesState();
+}
+
+class _MiniPlayerGesturesState extends State<_MiniPlayerGestures>
+    with TickerProviderStateMixin {
+  static const _commitY = 56.0;
+  static const _commitX = 88.0;
+  static const _flick = 500.0;
+
+  late final AnimationController _dx;
+  late final AnimationController _dy;
+  double _rawX = 0;
+  double _rawY = 0;
+  bool _armed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _dx = AnimationController.unbounded(vsync: this);
+    _dy = AnimationController.unbounded(vsync: this);
+  }
+
+  @override
+  void dispose() {
+    _dx.dispose();
+    _dy.dispose();
+    super.dispose();
+  }
+
+  bool get _still => MediaQuery.disableAnimationsOf(context);
+
+  void _arm(bool armed) {
+    if (armed == _armed) return;
+    _armed = armed;
+    if (armed) widget.controller.hapticSelection();
+  }
+
+  void _settle(AnimationController c, double velocity) {
+    if (_still) {
+      c.value = 0;
+      return;
+    }
+    c.animateWith(SpringSimulation(AppMotion.spring, c.value, 0, velocity));
+  }
+
+  // ── Vertical ──
+  void _vStart(DragStartDetails _) {
+    _dy.stop();
+    _rawY = _dy.value;
+    _armed = false;
+  }
+
+  void _vUpdate(DragUpdateDetails d) {
+    _rawY += d.primaryDelta ?? 0;
+    // Upward travel is damped (it's a "pull"); downward follows 1:1.
+    _dy.value = _rawY < 0 ? -AppMotion.rubberBand(-_rawY, 240) : _rawY;
+    _arm(_rawY.abs() > _commitY);
+  }
+
+  void _vEnd(DragEndDetails d) {
+    final v = d.primaryVelocity ?? 0;
+    final up = _rawY < -_commitY || v < -_flick;
+    final down = _rawY > _commitY || v > _flick;
+    _armed = false;
+    if (up) {
+      widget.controller.hapticMedium();
+      _dy.value = 0;
+      widget.controller.openPlayer();
+    } else if (down) {
+      widget.controller.hapticLight();
+      widget.onDismiss();
+    } else {
+      _settle(_dy, v);
+    }
+  }
+
+  // ── Horizontal ──
+  void _hStart(DragStartDetails _) {
+    _dx.stop();
+    _rawX = _dx.value;
+    _armed = false;
+  }
+
+  void _hUpdate(DragUpdateDetails d) {
+    _rawX += d.primaryDelta ?? 0;
+    _dx.value = _rawX;
+    _arm(_rawX.abs() > _commitX);
+  }
+
+  Future<void> _hEnd(DragEndDetails d) async {
+    final v = d.primaryVelocity ?? 0;
+    final next = _rawX < 0;
+    final commit =
+        _rawX.abs() > _commitX || (v.abs() > _flick && (v < 0) == next);
+    _armed = false;
+    if (!commit || _rawX == 0) {
+      _settle(_dx, v);
+      return;
+    }
+    widget.controller.hapticLight();
+    final width = MediaQuery.sizeOf(context).width;
+    if (!_still) {
+      await _dx.animateTo(
+        next ? -width : width,
+        duration: AppMotion.durFast,
+        curve: AppMotion.exit,
+      );
+    }
+    if (!mounted) return;
+    if (next) {
+      widget.controller.nextTrack(openPlayer: false);
+    } else {
+      widget.controller.previousTrack();
+    }
+    _dx.value = _still ? 0 : (next ? width : -width) * 0.35;
+    _settle(_dx, 0);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      onScrollUp: widget.controller.openPlayer,
+      child: GestureDetector(
+        onVerticalDragStart: _vStart,
+        onVerticalDragUpdate: _vUpdate,
+        onVerticalDragEnd: _vEnd,
+        onVerticalDragCancel: () => _settle(_dy, 0),
+        onHorizontalDragStart: _hStart,
+        onHorizontalDragUpdate: _hUpdate,
+        onHorizontalDragEnd: _hEnd,
+        onHorizontalDragCancel: () => _settle(_dx, 0),
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_dx, _dy]),
+          builder: (context, child) {
+            final width = MediaQuery.sizeOf(context).width;
+            final fade = (1 - (_dx.value.abs() / width) * 1.4).clamp(0.0, 1.0);
+            final sink = (1 - (_dy.value.clamp(0.0, 200.0) / 200)).clamp(
+              0.0,
+              1.0,
+            );
+            return Opacity(
+              opacity: (fade * sink).clamp(0.0, 1.0),
+              child: Transform.translate(
+                offset: Offset(_dx.value, _dy.value),
+                child: child,
+              ),
+            );
+          },
+          child: widget.child,
+        ),
+      ),
     );
   }
 }
@@ -750,72 +953,115 @@ class _PlayerOverlay extends StatefulWidget {
 
 class _PlayerOverlayState extends State<_PlayerOverlay>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _settleController;
-  Animation<double>? _settleAnimation;
+  static const _closeDistance = 120.0;
+  static const _closeVelocity = 650.0;
+
+  // Unbounded: the value *is* the sheet's vertical offset in px, so a drag
+  // writes it directly and a release hands the finger's velocity to a spring.
+  late final AnimationController _offset;
+  double _raw = 0;
+  bool _armed = false;
+  bool _closing = false;
   double _dragOffset = 0;
 
   @override
   void initState() {
     super.initState();
-    _settleController =
-        AnimationController(vsync: this, duration: AppMotion.durMedium)
-          ..addListener(() {
-            final animation = _settleAnimation;
-            if (animation == null || !mounted) return;
-            setState(() => _dragOffset = animation.value);
-          });
+    _offset = AnimationController.unbounded(vsync: this)
+      ..addListener(_onOffset);
   }
 
   @override
   void dispose() {
-    _settleController.dispose();
+    _offset.dispose();
     super.dispose();
   }
 
+  void _onOffset() {
+    if (mounted) setState(() => _dragOffset = _offset.value);
+  }
+
+  void _handleDragStart(DragStartDetails _) {
+    _offset.stop();
+    _raw = _offset.value;
+    _armed = false;
+  }
+
   void _handleDragUpdate(DragUpdateDetails details) {
-    _settleController.stop();
+    if (_closing) return;
     final dy = details.primaryDelta ?? details.delta.dy;
     if (dy == 0) return;
-    setState(() {
-      _dragOffset = (_dragOffset + dy).clamp(0.0, 420.0);
-    });
+    _raw += dy;
+    // Down follows the finger; up past rest resists like iOS overscroll.
+    _offset.value = _raw >= 0 ? _raw : -AppMotion.rubberBand(-_raw, 400);
+    final armed = _raw > _closeDistance;
+    if (armed != _armed) {
+      _armed = armed;
+      widget.controller.hapticSelection();
+    }
   }
 
   void _handleDragEnd(DragEndDetails details) {
     final velocity = details.primaryVelocity ?? 0;
-    final shouldClose = velocity > 650 || _dragOffset > 120;
-    final instant = MediaQuery.disableAnimationsOf(context);
-
-    if (shouldClose) {
-      // Slide the sheet off screen along the drag direction, then pop the
-      // route — the reverse transition runs while the sheet is off-screen.
-      final screenH = MediaQuery.sizeOf(context).height;
-      _settleController.duration = instant
-          ? Duration.zero
-          : const Duration(milliseconds: 220);
-      _settleAnimation = Tween<double>(begin: _dragOffset, end: screenH)
-          .animate(
-            CurvedAnimation(parent: _settleController, curve: Curves.easeIn),
-          );
-      _settleController
-        ..reset()
-        ..forward().whenComplete(() {
-          _settleController.duration = AppMotion.durMedium;
-          if (mounted) Navigator.of(context).maybePop();
-        });
+    _armed = false;
+    if (velocity > _closeVelocity ||
+        (_raw > _closeDistance && velocity > -_closeVelocity)) {
+      _close(velocity);
       return;
     }
+    _springHome(velocity);
+  }
 
-    // Spring back to resting position.
-    _settleController.duration = instant
-        ? Duration.zero
-        : AppMotion.durMedium;
-    _settleAnimation = Tween<double>(begin: _dragOffset, end: 0).animate(
-      CurvedAnimation(parent: _settleController, curve: AppMotion.emphasized),
+  void _springHome(double velocity) {
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _offset.value = 0;
+      return;
+    }
+    _offset.animateWith(
+      SpringSimulation(AppMotion.spring, _offset.value, 0, velocity),
     );
-    _settleController
-      ..reset()
-      ..forward();
+  }
+
+  /// Slide the sheet off along the drag (at least as fast as the flick),
+  /// then pop — the route's reverse transition runs while it's off-screen.
+  Future<void> _close(double velocity) async {
+    if (_closing) return;
+    _closing = true;
+    widget.controller.hapticLight();
+    final screenH = MediaQuery.sizeOf(context).height;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _offset.value = screenH;
+    } else {
+      final remaining = screenH - _offset.value;
+      final ms = velocity > 0
+          ? (remaining / velocity * 1000).clamp(120.0, 260.0)
+          : 260.0;
+      await _offset.animateTo(
+        screenH,
+        duration: Duration(milliseconds: ms.round()),
+        curve: AppMotion.exit,
+      );
+    }
+    if (!mounted) return;
+    final popped = await Navigator.of(context).maybePop();
+    if (!popped && mounted) {
+      // Something vetoed the pop: bring the sheet back rather than strand it.
+      _closing = false;
+      _springHome(0);
+    }
+  }
+
+  /// Pull-down-to-close from anywhere on the player: when the content is at
+  /// its top and the user keeps pulling, the bounce overscroll past
+  /// [_closeDistance] closes the sheet (Apple Music behaviour).
+  bool _onContentScroll(ScrollNotification n) {
+    if (_closing || n.metrics.axis != Axis.vertical) return false;
+    if (n is ScrollUpdateNotification &&
+        n.dragDetails != null &&
+        n.metrics.pixels < n.metrics.minScrollExtent - _closeDistance * 0.75) {
+      _close(0);
+    }
+    return false;
   }
 
   @override
@@ -827,67 +1073,71 @@ class _PlayerOverlayState extends State<_PlayerOverlay>
         offset: Offset(0, _dragOffset),
         child: Material(
           key: const Key('player-overlay-sheet'),
-        color:
-            widget.controller.immersiveCanvas &&
-                widget.controller.currentTrack != null
-            ? Color.alphaBlend(
-                widget.controller.currentTrack!.colors.first.withValues(
-                  alpha: 0.035,
-                ),
-                scheme.surface,
-              )
-            : scheme.surface,
-        child: SafeArea(
-          child: Column(
-            children: [
-              // Drag handle — follows your finger, then settles or closes.
-              Semantics(
-                button: true,
-                label: 'Close player',
-                child: GestureDetector(
-                  behavior: HitTestBehavior.translucent,
-                  onTap: () => Navigator.of(context).maybePop(),
-                  onVerticalDragUpdate: _handleDragUpdate,
-                  onVerticalDragEnd: _handleDragEnd,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppSpacing.screenInset,
-                      AppSpacing.lg,
-                      AppSpacing.screenInset,
-                      AppSpacing.md,
-                    ),
-                    child: Center(
-                      child: Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: scheme.outlineVariant,
-                          borderRadius: AppRadii.all(AppRadii.pill),
+          color:
+              widget.controller.immersiveCanvas &&
+                  widget.controller.currentTrack != null
+              ? Color.alphaBlend(
+                  widget.controller.currentTrack!.colors.first.withValues(
+                    alpha: 0.035,
+                  ),
+                  scheme.surface,
+                )
+              : scheme.surface,
+          child: SafeArea(
+            child: Column(
+              children: [
+                // Drag handle — follows your finger, then settles or closes.
+                Semantics(
+                  button: true,
+                  label: 'Close player',
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onTap: () => _close(0),
+                    onVerticalDragStart: _handleDragStart,
+                    onVerticalDragUpdate: _handleDragUpdate,
+                    onVerticalDragEnd: _handleDragEnd,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.screenInset,
+                        AppSpacing.lg,
+                        AppSpacing.screenInset,
+                        AppSpacing.md,
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: 40,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: scheme.outlineVariant,
+                            borderRadius: AppRadii.all(AppRadii.pill),
+                          ),
                         ),
                       ),
                     ),
                   ),
                 ),
-              ),
-              // Player content
-              Expanded(
-                child: PlayerPage(
-                  key: const Key('player-deck'),
-                  animation: widget.animation,
-                  artworkAnimation: widget.artworkAnimation,
-                  padding: const EdgeInsets.fromLTRB(
-                    AppSpacing.screenInset,
-                    AppSpacing.sm,
-                    AppSpacing.screenInset,
-                    AppSpacing.xl,
+                // Player content
+                Expanded(
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: _onContentScroll,
+                    child: PlayerPage(
+                      key: const Key('player-deck'),
+                      animation: widget.animation,
+                      artworkAnimation: widget.artworkAnimation,
+                      padding: const EdgeInsets.fromLTRB(
+                        AppSpacing.screenInset,
+                        AppSpacing.sm,
+                        AppSpacing.screenInset,
+                        AppSpacing.xl,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
-          ),
-        ),
+      ),
     );
   }
 }

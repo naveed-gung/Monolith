@@ -3,7 +3,7 @@ delete the oldest beyond 30. Format: date | agent | tasks touched | commit-sha-o
 Rules: docs/agent/PROTOCOL.md -->
 ---
 doc: SESSIONS
-last-verified: 2026-11-22
+last-verified: 2026-12-21
 verified-by: claude-code
 ---
 
@@ -11,6 +11,9 @@ verified-by: claude-code
 
 | Date | Agent | Work | Commit |
 |------|-------|------|--------|
+| 2026-12-21 | claude-code | v1.5.4 release (Android only); TASK-25 iOS builds discontinued; TASK-20 desktop counterpart shipped | tag v1.5.4 |
+| 2026-12-21 | claude-code | TASK-23 premium touch pass (Pressable, gesture tracking, scrub-seek, theme transitions); TASK-24 logged | tag v1.5.4 |
+| 2026-12-21 | claude-code | TASK-20 Wi-Fi discovery hardening (Kotlin localNetworks, paced sweep, Connect by IP); TASK-21/22 logged; nearby test quote fix | tag v1.5.4 |
 | 2026-11-22 | claude-code | release 1.5.3+19 (nearby Share hub, cover art, discovery, CI Flutter pin); tag v1.5.3 pushed with user approval | see git log |
 | 2026-11-22 | claude-code | TASK-19 pin Flutter 3.47.9 in CI (Android Gradle break on 3.50.1); AUDIT.md + 00-INDEX made path-free (no local absolute paths) | see git log |
 | 2026-11-22 | claude-code | TASK-18 opened: share hub page, artwork wire extension, discovery sweep/repeat/self-filter, Library share entry, tests (not run, no-build constraint); desktop side pending | 5fe4331 |

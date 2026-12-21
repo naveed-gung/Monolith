@@ -1,15 +1,22 @@
-name: iOS Build & Release
+# ############################################################################
+# ##                                                                        ##
+# ##   iOS BUILDS ARE DISCONTINUED (2026-12-21, from v1.5.4 onward).        ##
+# ##                                                                        ##
+# ##   Monolith ships ANDROID ONLY. No IPA will be built or attached to     ##
+# ##   any release from now on. Automatic triggers (push to main, v* tags)  ##
+# ##   are removed and the workflow is also disabled on GitHub.             ##
+# ##                                                                        ##
+# ##   Kept only for history / a manual one-off run. Do NOT re-add push or  ##
+# ##   tag triggers without the owner's explicit decision.                  ##
+# ##                                                                        ##
+# ############################################################################
+name: iOS Build & Release (DISCONTINUED — Android only)
 
 on:
-  push:
-    branches:
-      - main
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v1.0.2) — leave blank to use current commit'
+        description: 'DISCONTINUED — iOS builds are no longer made. Manual one-off only.'
         required: false
 
 concurrency:

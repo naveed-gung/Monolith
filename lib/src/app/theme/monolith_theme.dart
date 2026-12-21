@@ -1,3 +1,4 @@
+import 'package:flutter/cupertino.dart' show CupertinoPageTransitionsBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -108,6 +109,13 @@ class MonolithTheme {
 
     return base.copyWith(
       scaffoldBackgroundColor: s.canvas,
+      // Touch feedback: an instant flat highlight instead of Material's slow
+      // blooming ripple (the single biggest "stock Android" tell). Scale-on-
+      // press comes from `Pressable` on the controls that matter.
+      splashFactory: NoSplash.splashFactory,
+      highlightColor: s.textPrimary.withValues(alpha: isLight ? 0.06 : 0.08),
+      hoverColor: s.textPrimary.withValues(alpha: 0.04),
+      focusColor: accent.base.withValues(alpha: 0.18),
       textTheme: textTheme,
       appBarTheme: AppBarTheme(
         systemOverlayStyle: isLight
@@ -264,10 +272,13 @@ class MonolithTheme {
         side: BorderSide(color: s.border, width: 1.5),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
       ),
+      // iOS: native slide + interactive edge swipe-back (Zoom had no back
+      // gesture). Android: predictive back preview when the OS gesture drives
+      // the pop, Zoom otherwise.
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {
-          TargetPlatform.android: ZoomPageTransitionsBuilder(),
-          TargetPlatform.iOS: ZoomPageTransitionsBuilder(),
+          TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
+          TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
         },
       ),
     );

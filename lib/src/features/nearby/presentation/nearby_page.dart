@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../app/state/app_scope.dart';
 import '../../../app/theme/design_tokens.dart';
@@ -30,8 +31,7 @@ Future<void> openNearbyPage(
 }
 
 /// True when [track] is a file on this device that can be sent.
-bool nearbyCanSend(Track track) =>
-    (track.filePath ?? '').trim().isNotEmpty;
+bool nearbyCanSend(Track track) => (track.filePath ?? '').trim().isNotEmpty;
 
 /// One screen for Monolith-to-Monolith sharing. While it is open this device
 /// is discoverable (TLS listener + discovery responder) and keeps scanning for
@@ -90,6 +90,14 @@ class _NearbyPageState extends State<NearbyPage> {
   String? _scanError;
   Timer? _scanTimer;
   Completer<void>? _scanWake;
+  List<NearbyLocalNetwork> _networks = const [];
+  bool _vpn = false;
+
+  /// Hosts typed in by hand ("Connect by IP"): queried on every burst, so a
+  /// device behind a router that drops broadcast and sweeps is still found.
+  List<InternetAddress> _manualHosts = const [];
+  static const _manualHostsKey = 'nearby.manualHosts';
+  static const _maxManualHosts = 5;
 
   // Sending side.
   late final List<Track> _selected = [...widget.initialTracks];
@@ -126,6 +134,7 @@ class _NearbyPageState extends State<NearbyPage> {
   }
 
   Future<void> _start() async {
+    await _loadManualHosts();
     // Become visible first so the scan can drop this device's own reply.
     try {
       final receiver = await NearbyReceiver.start(cancel: _pageCancel);
@@ -143,7 +152,8 @@ class _NearbyPageState extends State<NearbyPage> {
 
   String _describeStartError(Object error) {
     final text = '$error';
-    if (text.contains('Address already in use') || text.contains('errno = 98')) {
+    if (text.contains('Address already in use') ||
+        text.contains('errno = 98')) {
       return 'Another app is using the sharing port. Close other Monolith '
           'windows and reopen Share.';
     }
@@ -167,9 +177,15 @@ class _NearbyPageState extends State<NearbyPage> {
   Future<void> _scanOnce() async {
     _update(() => _scanning = true);
     try {
+      final local = await nearbyLocalNetworks();
+      _update(() {
+        _networks = local.networks;
+        _vpn = local.vpn;
+      });
       final found = await nearbyDiscover(
         cancel: _pageCancel,
         ignoreFingerprint: _receiver?.fingerprint,
+        targets: nearbyDiscoveryTargets(local.networks, extra: _manualHosts),
       );
       final now = DateTime.now();
       _update(() {
@@ -197,6 +213,57 @@ class _NearbyPageState extends State<NearbyPage> {
         _firstScanDone = true;
       });
     }
+  }
+
+  Future<void> _loadManualHosts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final hosts = (prefs.getStringList(_manualHostsKey) ?? const [])
+          .map(nearbyParseManualHost)
+          .whereType<InternetAddress>()
+          .take(_maxManualHosts)
+          .toList();
+      _update(() => _manualHosts = hosts);
+    } catch (_) {
+      // Preferences unavailable: manual hosts just are not remembered.
+    }
+  }
+
+  Future<void> _saveManualHosts() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_manualHostsKey, [
+        for (final host in _manualHosts) host.address,
+      ]);
+    } catch (_) {
+      // Best effort; the host still works for this visit.
+    }
+  }
+
+  Future<void> _connectByIp() async {
+    AppScope.read(context).hapticLight();
+    final host = await showDialog<InternetAddress>(
+      context: context,
+      builder: (_) => const _ManualHostDialog(),
+    );
+    if (host == null || _disposed) return;
+    _update(() {
+      _manualHosts = [
+        host,
+        ..._manualHosts.where((h) => h.address != host.address),
+      ].take(_maxManualHosts).toList();
+    });
+    unawaited(_saveManualHosts());
+    _rescanNow();
+  }
+
+  void _forgetManualHost(InternetAddress host) {
+    _update(() {
+      _manualHosts = _manualHosts
+          .where((h) => h.address != host.address)
+          .toList();
+    });
+    unawaited(_saveManualHosts());
   }
 
   void _rescanNow() {
@@ -450,7 +517,9 @@ class _NearbyPageState extends State<NearbyPage> {
           'again.';
     }
     if (text.contains('cancelled')) return 'Cancelled.';
-    if (text.contains('under 100 MB')) return 'Songs over 100 MB cannot be sent.';
+    if (text.contains('under 100 MB')) {
+      return 'Songs over 100 MB cannot be sent.';
+    }
     if (text.contains('Connection refused') ||
         text.contains('timed out') ||
         text.contains('Timeout')) {
@@ -505,6 +574,11 @@ class _NearbyPageState extends State<NearbyPage> {
             children: [
               _VisibilityCard(
                 alias: _receiver?.alias,
+                address: _networks.isEmpty
+                    ? null
+                    : _networks.first.address.address,
+                offline: _firstScanDone && _networks.isEmpty,
+                vpn: _vpn,
                 error: _receiveError,
                 incoming: _incoming,
                 received: _incomingReceived,
@@ -569,6 +643,12 @@ class _NearbyPageState extends State<NearbyPage> {
                       onTap: () => unawaited(_sendTo(peer)),
                     ),
                   ),
+              const SizedBox(height: AppSpacing.sm),
+              _ManualHosts(
+                hosts: _manualHosts,
+                onAdd: _connectByIp,
+                onRemove: _forgetManualHost,
+              ),
             ],
           ),
         ),
@@ -625,6 +705,9 @@ class _IconBadge extends StatelessWidget {
 class _VisibilityCard extends StatelessWidget {
   const _VisibilityCard({
     required this.alias,
+    required this.address,
+    required this.offline,
+    required this.vpn,
     required this.error,
     required this.incoming,
     required this.received,
@@ -632,6 +715,9 @@ class _VisibilityCard extends StatelessWidget {
   });
 
   final String? alias;
+  final String? address;
+  final bool offline;
+  final bool vpn;
   final String? error;
   final NearbyOffer? incoming;
   final int received;
@@ -641,15 +727,20 @@ class _VisibilityCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
-    final title = error != null
+    final problem = error != null || offline;
+    final title = offline
+        ? 'Not on Wi-Fi'
+        : error != null
         ? 'Not visible'
         : alias == null
         ? 'Getting ready…'
         : 'Visible as “$alias”';
-    final subtitle =
-        error ??
-        'Other Monolith devices on this Wi-Fi can send to you while this '
-            'screen is open. You approve every song.';
+    final subtitle = offline
+        ? 'Join the same Wi-Fi as the other device. Sharing never uses '
+              'mobile data.'
+        : error ??
+              'Other Monolith devices on this Wi-Fi can send to you while '
+                  'this screen is open. You approve every song.';
 
     return AppCard(
       child: Column(
@@ -659,10 +750,10 @@ class _VisibilityCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _IconBadge(
-                icon: error != null
+                icon: problem
                     ? PhosphorIcons.wifiSlash()
                     : PhosphorIcons.broadcast(),
-                color: error != null ? scheme.error : null,
+                color: problem ? scheme.error : null,
               ),
               const SizedBox(width: AppSpacing.md),
               Expanded(
@@ -682,11 +773,42 @@ class _VisibilityCard extends StatelessWidget {
                         color: scheme.onSurfaceVariant,
                       ),
                     ),
+                    if (address != null && !offline) ...[
+                      const SizedBox(height: AppSpacing.xs),
+                      SelectableText(
+                        'This device · $address',
+                        style: textTheme.labelMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
             ],
           ),
+          if (vpn) ...[
+            const SizedBox(height: AppSpacing.md),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PhosphorIcon(
+                  PhosphorIcons.warning(),
+                  size: 16,
+                  color: scheme.error,
+                ),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    'A VPN is on. It can hide nearby devices — pause it '
+                    'while sharing.',
+                    style: textTheme.bodySmall?.copyWith(color: scheme.error),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (incoming != null) ...[
             const SizedBox(height: AppSpacing.md),
             Text(
@@ -938,8 +1060,10 @@ class _NoDevices extends StatelessWidget {
           'desktop: the Share button.',
       'Both devices must be on the same Wi-Fi. Guest networks and hotspots '
           'with "client isolation" hide devices from each other.',
-      'Windows: allow Monolith through Windows Defender Firewall on Private '
-          'networks, and set the Wi-Fi network profile to Private.',
+      'Windows: allow Monolith through Windows Defender Firewall, and pause '
+          'VPNs such as Cloudflare WARP on both devices.',
+      'Still nothing? The desktop Share screen shows its address — tap '
+          '“Connect by IP” below and type it.',
       'iPhone/iPad: Settings → Privacy & Security → Local Network → '
           'turn on Monolith.',
     ];
@@ -1383,6 +1507,115 @@ class _ConsentDialogState extends State<_ConsentDialog> {
           onPressed: () => Navigator.of(context).pop(true),
           child: const Text('Accept'),
         ),
+      ],
+    );
+  }
+}
+
+class _ManualHosts extends StatelessWidget {
+  const _ManualHosts({
+    required this.hosts,
+    required this.onAdd,
+    required this.onRemove,
+  });
+
+  final List<InternetAddress> hosts;
+  final VoidCallback onAdd;
+  final ValueChanged<InternetAddress> onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton.icon(
+          key: const Key('nearby-connect-ip'),
+          onPressed: onAdd,
+          icon: PhosphorIcon(PhosphorIcons.plugsConnected(), size: 16),
+          label: const Text('Device not listed? Connect by IP'),
+        ),
+        if (hosts.isNotEmpty)
+          Wrap(
+            spacing: AppSpacing.xs,
+            runSpacing: AppSpacing.xs,
+            children: [
+              for (final host in hosts)
+                InputChip(
+                  label: Text('Also checking ${host.address}'),
+                  onDeleted: () => onRemove(host),
+                  deleteButtonTooltipMessage: 'Forget ${host.address}',
+                ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+class _ManualHostDialog extends StatefulWidget {
+  const _ManualHostDialog();
+
+  @override
+  State<_ManualHostDialog> createState() => _ManualHostDialogState();
+}
+
+class _ManualHostDialogState extends State<_ManualHostDialog> {
+  final _controller = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final host = nearbyParseManualHost(_controller.text);
+    if (host == null) {
+      setState(() => _error = 'Enter a local address like 192.168.1.20');
+      return;
+    }
+    Navigator.of(context).pop(host);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Connect by IP'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Type the address shown on the other device’s Share screen. '
+            'It must have Share open on the same Wi-Fi.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: AppSpacing.md),
+          TextField(
+            controller: _controller,
+            autofocus: true,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            textInputAction: TextInputAction.done,
+            autocorrect: false,
+            decoration: InputDecoration(
+              labelText: 'IP address',
+              hintText: '192.168.1.20',
+              errorText: _error,
+            ),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(onPressed: _submit, child: const Text('Connect')),
       ],
     );
   }

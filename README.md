@@ -1,6 +1,15 @@
 # Monolith
 
-A personal music player for iOS and Android. Bring your own music, keep a local collection, and listen with the screen locked.
+A personal music player for Android. Bring your own music, keep a local collection, and listen with the screen locked.
+
+> [!IMPORTANT]
+> ## iPhone / iOS builds are discontinued
+> **From v1.5.4 (2026-12-21) on, Monolith ships for Android only.** No IPA is built or attached
+> to releases any more, and the iOS CI workflow is turned off. Existing iPhone installs keep
+> working but get no updates; the in-app updater on iOS reports "No compatible release".
+> iOS code and the notes about it below are kept only for history.
+>
+> Android APKs are built locally and uploaded to GitHub Releases by hand; CI workflows are off.
 
 **On a computer?** [Monolith Desktop](https://github.com/naveed-gung/Monolith-DE) is the companion Rust + Slint project. Windows is verified; Linux builds and Debian packaging remain pending. The apps share a visual identity, with separate libraries and no automatic cross-device sync.
 
@@ -116,10 +125,10 @@ The live application starts at `lib/main.dart` and uses `lib/src/`. The reposito
 
 ## Install and build
 
-APK/IPA files are available on [GitHub Releases](https://github.com/naveed-gung/Monolith/releases). Each platform's package appears after its release workflow completes successfully.
+The APK is available on [GitHub Releases](https://github.com/naveed-gung/Monolith/releases). Releases are Android-only from v1.5.4 (built locally, no CI); older releases also carry an IPA.
 
 - Android: install a compatible APK over the existing app, with the same application ID and signing key.
-- iOS: this project targets the user's TrollStore installation. Build/package the IPA on macOS with Xcode; no Apple Developer signing flow was added here. Use TrollStore on a supported device and replace the installed app rather than deleting it first.
+- iOS (**discontinued from v1.5.4, historical note**): this project targeted the user's TrollStore installation. Build/package the IPA on macOS with Xcode; no Apple Developer signing flow was added here. Use TrollStore on a supported device and replace the installed app rather than deleting it first.
 - Desktop: maintained separately in [Monolith Desktop](https://github.com/naveed-gung/Monolith-DE). See that repository for Windows setup, local folder imports and Linux build status; mobile build commands below do not build it.
 
 ```sh
@@ -133,7 +142,7 @@ flutter build ios --release --no-codesign
 
 Downloaded IPAs are recovered from the update cache across restarts. **Open downloaded IPA…** shares the existing local package to TrollStore or Files; it never silently starts a remote installer download. Opening an installer is not treated as proof of installation.
 
-The repository's debug APK configuration targets x86_64 emulators; its release configuration targets arm64 phones. Release builds use Gradle 8.14.5 with AGP 8.9.1 and build successfully on GitHub Actions CI.
+The repository's debug APK configuration targets x86_64 emulators; its release configuration targets arm64 phones. Release builds use Gradle 8.14.5 with AGP 8.9.1. From v1.5.4 they are built locally; GitHub Actions CI is turned off.
 
 ## Verification and remaining checks
 

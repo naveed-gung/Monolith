@@ -13,6 +13,7 @@ import 'nearby_page.dart';
 Future<void> showTrackShareSheet(BuildContext context, Track track) async {
   final canSend = nearbyCanSend(track);
   final action = await showModalBottomSheet<_ShareTarget>(
+    useRootNavigator: true,
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(

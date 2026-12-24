@@ -186,7 +186,11 @@ void main() {
     expect(find.byKey(const Key('player-overlay-sheet')), findsOneWidget);
     expect(find.byKey(const Key('player-deck')), findsOneWidget);
     expect(find.byKey(const Key('player-play-toggle')), findsOneWidget);
-    expect(find.byKey(const Key('nav-search-icon')), findsNothing);
+    // The tab bar stays mounted under the player, but nothing can reach it.
+    expect(
+      find.byKey(const Key('nav-search-icon')).hitTestable(),
+      findsNothing,
+    );
     controller.closePlayer();
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('nav-search-icon')), findsOneWidget);
@@ -288,7 +292,11 @@ void main() {
     expect(controller.currentTab, AppTab.search);
     expect(controller.isPlayerOpen, isTrue);
     expect(tester.testTextInput.isVisible, isFalse);
-    expect(find.byKey(const Key('nav-search-icon')), findsNothing);
+    // The tab bar stays mounted under the player, but nothing can reach it.
+    expect(
+      find.byKey(const Key('nav-search-icon')).hitTestable(),
+      findsNothing,
+    );
     expect(find.byKey(const Key('player-overlay-sheet')), findsOneWidget);
     expect(controller.currentTrack?.title, 'Midnight Breeze');
     expect(controller.currentTrack?.artist, 'Luna Sol');

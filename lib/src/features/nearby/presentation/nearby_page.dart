@@ -25,7 +25,7 @@ Future<void> openNearbyPage(
   BuildContext context, {
   List<Track> tracks = const [],
 }) {
-  return Navigator.of(context).push(
+  return Navigator.of(context, rootNavigator: true).push(
     MaterialPageRoute<void>(builder: (_) => NearbyPage(initialTracks: tracks)),
   );
 }

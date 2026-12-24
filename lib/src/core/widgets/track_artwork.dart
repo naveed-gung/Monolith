@@ -1,5 +1,7 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:on_audio_query/on_audio_query.dart';
 
@@ -30,39 +32,59 @@ class TrackArtwork extends StatelessWidget {
     );
   }
 
+  // Every tile decodes at one of these widths, so a cover seen once is already
+  // in the image cache when the next page or the player opens.
+  static const _thumb = 256;
+  static const _medium = 600;
+  static const _full = 1200;
+
   Widget _buildArtwork(int pixels) {
-    if (track.artworkFilePath != null) {
-      final artworkFile = File(track.artworkFilePath!);
-      if (artworkFile.existsSync()) {
-        return Image.file(
-          artworkFile,
-          cacheWidth: pixels,
+    final thumb = _provider(_thumb);
+    if (thumb == null) return _fallbackArtwork();
+    final base = Image(
+      image: thumb,
+      fit: BoxFit.cover,
+      excludeFromSemantics: true,
+      errorBuilder: (_, _, _) => _fallbackArtwork(),
+    );
+    if (pixels <= _thumb) return SizedBox.expand(child: base);
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        base,
+        Image(
+          image: _provider(pixels <= _medium ? _medium : _full)!,
           fit: BoxFit.cover,
-          errorBuilder: (_, _, _) => _fallbackArtwork(),
-        );
-      }
-    }
+          excludeFromSemantics: true,
+          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          frameBuilder: (_, child, frame, sync) => sync
+              ? child
+              : AnimatedOpacity(
+                  opacity: frame == null ? 0 : 1,
+                  duration: AppMotion.durFast,
+                  child: child,
+                ),
+        ),
+      ],
+    );
+  }
 
-    if (track.artworkQueryId != null) {
-      return QueryArtworkWidget(
-        id: track.artworkQueryId!,
-        type: ArtworkType.AUDIO,
-        artworkBorder: BorderRadius.zero,
-        artworkFit: BoxFit.cover,
-        nullArtworkWidget: _fallbackArtwork(),
-      );
+  ImageProvider? _provider(int width) {
+    final path = track.artworkFilePath;
+    if (path != null && File(path).existsSync()) {
+      return ResizeImage(FileImage(File(path)), width: width);
     }
-
-    if (track.artworkUrl != null && track.artworkUrl!.isNotEmpty) {
-      return Image.network(
-        track.artworkUrl!,
-        cacheWidth: pixels,
-        fit: BoxFit.cover,
-        errorBuilder: (_, _, _) => _fallbackArtwork(),
-      );
+    final id = track.artworkQueryId;
+    if (id != null) {
+      return _DeviceArtwork.missing.contains(id)
+          ? null
+          : _DeviceArtwork(id, width);
     }
-
-    return _fallbackArtwork();
+    final url = track.artworkUrl;
+    if (url != null && url.isNotEmpty) {
+      return ResizeImage(NetworkImage(url), width: width);
+    }
+    return null;
   }
 
   Widget _fallbackArtwork() {
@@ -99,4 +121,48 @@ class TrackArtwork extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Embedded cover of a song in the device library, held by Flutter's image
+/// cache so it is only queried once per size.
+@immutable
+class _DeviceArtwork extends ImageProvider<_DeviceArtwork> {
+  const _DeviceArtwork(this.id, this.width);
+
+  final int id;
+  final int width;
+
+  /// Songs known to have no cover, so they go straight to the fallback.
+  static final missing = <int>{};
+
+  @override
+  Future<_DeviceArtwork> obtainKey(ImageConfiguration configuration) =>
+      SynchronousFuture(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _DeviceArtwork key,
+    ImageDecoderCallback decode,
+  ) => MultiFrameImageStreamCompleter(codec: _load(decode), scale: 1);
+
+  Future<ui.Codec> _load(ImageDecoderCallback decode) async {
+    final bytes = await OnAudioQuery().queryArtwork(
+      id,
+      ArtworkType.AUDIO,
+      size: width,
+      quality: 90,
+    );
+    if (bytes == null || bytes.isEmpty) {
+      missing.add(id);
+      throw StateError('Song $id has no artwork');
+    }
+    return decode(await ui.ImmutableBuffer.fromUint8List(bytes));
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _DeviceArtwork && other.id == id && other.width == width;
+
+  @override
+  int get hashCode => Object.hash(id, width);
 }

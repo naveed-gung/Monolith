@@ -65,6 +65,20 @@ class _Player implements AudioPlayer {
   }
 
   @override
+  Future<void> removeAudioSourceRange(int start, int end) async {
+    sources = [...sources]..removeRange(start, end);
+  }
+
+  @override
+  Future<void> addAudioSources(List<AudioSource> audioSources) async {
+    sources = [...sources, ...audioSources];
+  }
+
+  List<Object?> get queueIds => [
+    for (final source in sources) (source as IndexedAudioSource).tag.id,
+  ];
+
+  @override
   Future<void> setLoopMode(LoopMode mode) async => selectedLoopMode = mode;
 
   void skipFromSystem(int index) {
@@ -124,11 +138,15 @@ class _Store extends DownloadStore {
 }
 
 class _Media extends LocalMediaService {
+  _Media([this.tracks = const []]);
+
+  final List<Track> tracks;
+
   @override
   Future<LocalMediaSnapshot> loadTracks({
     bool retryRequest = false,
     bool requestPermission = true,
-  }) async => const LocalMediaSnapshot(permissionGranted: true, tracks: []);
+  }) async => LocalMediaSnapshot(permissionGranted: true, tracks: tracks);
 }
 
 class _Downloader implements MediaDownloader {
@@ -255,6 +273,191 @@ void main() {
     },
   );
 
+  group('queue and shuffle', () {
+    List<Track> songs(String ids) => [
+      for (final id in ids.split(''))
+        controller.tracks.firstWhere((t) => t.id == id),
+    ];
+    String queue() => controller.queueTracks.map((t) => t.id).join();
+    Future<void> settle(bool Function() done) async {
+      for (var i = 0; i < 100 && !done(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(done(), isTrue);
+    }
+
+    setUp(() async {
+      final seed = controller.tracks.first;
+      store.tracks = [
+        for (final id in 'abcdef'.split(''))
+          seed.copyWith(
+            id: id,
+            title: id,
+            artist: 'abc'.contains(id) ? 'One' : 'Two',
+            filePath: File(
+              '${root.path}/song.m4a',
+            ).copySync('${root.path}/$id.m4a').path,
+          ),
+      ];
+      await controller.refreshLibrary();
+    });
+
+    test('edits change what plays without reloading the song', () async {
+      controller.selectTrack(songs('a').single, queue: songs('abcd'));
+      await settle(() => player.queueIds.join() == 'abcd' && player.playing);
+      final loads = player.loads;
+
+      controller.playNext(songs('e'));
+      expect(queue(), 'ebcd');
+      controller.playLast(songs('f'));
+      expect(queue(), 'ebcdf');
+      controller.playNext(songs('d')); // Already queued: moves, no duplicate.
+      expect(queue(), 'debcf');
+      controller.moveInQueue(0, 2);
+      expect(queue(), 'ebdcf');
+      controller.removeFromQueue(songs('b').single);
+      expect(queue(), 'edcf');
+      controller.playNext(songs('a')); // The current song stays put.
+      expect(queue(), 'edcf');
+
+      await settle(() => player.queueIds.join() == 'aedcf');
+      expect(player.loads, loads);
+      player.skipFromSystem(1);
+      expect(controller.currentTrack?.id, 'e');
+
+      controller.clearQueue();
+      expect(queue(), isEmpty);
+      await settle(() => player.queueIds.join() == 'ae');
+      expect(player.loads, loads);
+      expect(player.playing, isTrue);
+    });
+
+    test('replaying an earlier song next does not leave a duplicate', () async {
+      controller.selectTrack(songs('b').single, queue: songs('abc'));
+      await settle(() => player.queueIds.join() == 'abc');
+      controller.playNext(songs('a'));
+      expect(queue(), 'ac');
+      await settle(() => player.queueIds.join() == 'bac');
+      expect(controller.currentTrack?.id, 'b');
+    });
+
+    test('shuffled collection keeps its songs and its original order', () {
+      controller.playCollection(songs('bcde'), shuffle: true);
+      expect(controller.shuffleEnabled, isTrue);
+      final current = controller.currentTrack!.id;
+      expect({current, ...queue().split('')}, {'b', 'c', 'd', 'e'});
+
+      controller.playNext(songs('f'));
+      expect(queue(), startsWith('f'));
+      controller.toggleShuffle();
+      expect(controller.shuffleEnabled, isFalse);
+      expect(queue(), 'bcdef'.split(current).last);
+
+      controller.playCollection(songs('bcde'), shuffle: true);
+      controller.playCollection(songs('bcde'));
+      expect(controller.shuffleEnabled, isFalse);
+      expect(controller.currentTrack?.id, 'b');
+      expect(queue(), 'cde');
+    });
+
+    test('shuffle keeps the same artist apart while it can', () {
+      for (var run = 0; run < 30; run++) {
+        controller.playCollection(songs('abde'), shuffle: true);
+        final artists = [
+          controller.currentTrack!.artist,
+          ...controller.queueTracks.map((t) => t.artist),
+        ];
+        // Two of each artist: the first three always alternate.
+        expect(artists[0], isNot(artists[1]));
+        expect(artists[1], isNot(artists[2]));
+      }
+    });
+
+    test('smart mixes count plays of device songs across restarts', () async {
+      final device = [
+        for (final (i, id) in ['x', 'y'].indexed)
+          songs('a').single.copyWith(
+            id: id,
+            title: id,
+            source: TrackSource.device,
+            addedAt: DateTime(2026, 1, 1 + i),
+          ),
+      ];
+      store.tracks = [];
+      Future<MonolithController> start(_Player player) async {
+        final c = MonolithController(
+          audioPlayer: player,
+          downloadStore: store,
+          localMediaService: _Media(device),
+          mediaDownloader: _Downloader(),
+        );
+        await c.whenReady;
+        return c;
+      }
+
+      final p = _Player();
+      final first = await start(p);
+      expect(first.recentlyAdded.map((t) => t.id), ['y', 'x']);
+      expect(first.neverPlayed, hasLength(2));
+      first.selectTrack(
+        first.tracks.firstWhere((t) => t.id == 'y'),
+        queue: first.tracks.reversed,
+      );
+      await settle(() => p.playing);
+      p.skipFromSystem(1); // The fake player only reports plays on a skip.
+      expect(first.currentTrack?.id, 'x');
+      first.dispose();
+
+      final again = await start(_Player());
+      expect(again.mostPlayed.map((t) => t.id), ['x']);
+      expect(again.neverPlayed.map((t) => t.id), ['y']);
+      again.dispose();
+    });
+
+    test(
+      'shuffle, recents, favourites and playlists survive restart',
+      () async {
+        controller.toggleShuffle();
+        controller.toggleFavorite(songs('c').single);
+        controller.createEmptyPlaylist('Gym');
+        controller.addTrackToPlaylist(
+          track: songs('d').single,
+          playlistName: 'Gym',
+        );
+        controller.addTrackToPlaylist(
+          track: songs('a').single,
+          playlistName: 'Gym',
+        );
+        expect(controller.renamePlaylist('Gym', 'Favorites'), isFalse);
+        expect(controller.renamePlaylist('Favorites', 'Loved'), isFalse);
+        expect(controller.renamePlaylist('Gym', ' Run '), isTrue);
+        controller.selectTrack(songs('a').single);
+        await settle(() => player.playing);
+        player.skipFromSystem(1);
+        final second = controller.currentTrack!.id;
+        expect(controller.recentlyPlayed.first.id, second);
+        await Future<void>.delayed(const Duration(milliseconds: 30));
+
+        final restarted = MonolithController(
+          audioPlayer: _Player(),
+          downloadStore: store,
+          localMediaService: _Media(),
+          mediaDownloader: _Downloader(),
+        );
+        await restarted.whenReady;
+        expect(restarted.shuffleEnabled, isTrue);
+        expect(restarted.recentlyPlayed.first.id, second);
+        expect(restarted.isFavorite(songs('c').single), isTrue);
+        expect(restarted.tracksForPlaylist('Run').map((t) => t.id), ['d', 'a']);
+        restarted.deletePlaylist('Run');
+        restarted.deletePlaylist('Favorites');
+        expect(restarted.playlistNames, ['Favorites']);
+        expect(restarted.tracks, hasLength(6));
+        restarted.dispose();
+      },
+    );
+  });
+
   test(
     'lock-screen skip follows displayed queue and updates in-app selection',
     () async {
@@ -297,10 +500,11 @@ void main() {
       controller.cycleRepeatMode();
       expect(player.selectedLoopMode, LoopMode.all);
       controller.toggleShuffle();
-      for (var i = 0;
-          i < 50 &&
-              (player.sources.first as IndexedAudioSource).tag.id != 'c';
-          i++) {
+      for (
+        var i = 0;
+        i < 50 && (player.sources.first as IndexedAudioSource).tag.id != 'c';
+        i++
+      ) {
         await Future<void>.delayed(const Duration(milliseconds: 10));
       }
       final shuffledNext = controller.upNextTracks.first.id;

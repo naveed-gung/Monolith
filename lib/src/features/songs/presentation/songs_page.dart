@@ -1,17 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
-import '../../../app/state/app_controller.dart';
 import '../../../app/state/app_scope.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/models/music_models.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/track_artwork.dart';
-import '../../nearby/presentation/nearby_share_sheet.dart';
+import '../../library/presentation/track_actions.dart';
 
 enum _SongsSortOrder { aToZ, zToA, newest, oldest }
-
-enum _TrackAction { edit, addToPlaylist, share, delete }
 
 class SongsPage extends StatefulWidget {
   const SongsPage({super.key});
@@ -77,226 +74,6 @@ class _SongsPageState extends State<SongsPage> {
         });
     }
     return list;
-  }
-
-  void _showMsg(String msg) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(msg)));
-  }
-
-  Future<void> _editTrack(Track track, MonolithController controller) async {
-    final titleC = TextEditingController(text: track.title);
-    final artistC = TextEditingController(text: track.artist);
-    final albumC = TextEditingController(text: track.album);
-    final save = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit song details'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: titleC,
-              decoration: const InputDecoration(labelText: 'Title'),
-              textCapitalization: TextCapitalization.words,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: artistC,
-              decoration: const InputDecoration(labelText: 'Artist'),
-              textCapitalization: TextCapitalization.words,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: albumC,
-              decoration: const InputDecoration(labelText: 'Album'),
-              textCapitalization: TextCapitalization.words,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    if (save != true || !mounted) return;
-    _showMsg(
-      await controller.renameTrackMetadata(
-        track: track,
-        title: titleC.text,
-        artist: artistC.text,
-        album: albumC.text,
-      ),
-    );
-  }
-
-  Future<void> _deleteTrack(Track track, MonolithController controller) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete song'),
-        content: Text('Delete "${track.title}" from your library?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    _showMsg(await controller.deleteTrack(track));
-  }
-
-  Future<void> _shareTrack(Track track) async {
-    try {
-      await showTrackShareSheet(context, track);
-    } catch (e) {
-      _showMsg('Sharing failed: $e');
-    }
-  }
-
-  Future<void> _openMenu(Track track, MonolithController controller) async {
-    final action = await showModalBottomSheet<_TrackAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.sm,
-          AppSpacing.md,
-          AppSpacing.xl,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: PhosphorIcon(AppIcons.edit),
-              title: const Text('Edit details'),
-              onTap: () => Navigator.pop(ctx, _TrackAction.edit),
-            ),
-            ListTile(
-              leading: PhosphorIcon(AppIcons.addToPlaylist),
-              title: const Text('Add to playlist'),
-              onTap: () => Navigator.pop(ctx, _TrackAction.addToPlaylist),
-            ),
-            ListTile(
-              leading: PhosphorIcon(AppIcons.share),
-              title: const Text('Share'),
-              onTap: () => Navigator.pop(ctx, _TrackAction.share),
-            ),
-            ListTile(
-              leading: PhosphorIcon(AppIcons.delete),
-              title: const Text('Delete'),
-              onTap: () => Navigator.pop(ctx, _TrackAction.delete),
-            ),
-          ],
-        ),
-      ),
-    );
-    switch (action) {
-      case _TrackAction.edit:
-        await _editTrack(track, controller);
-      case _TrackAction.delete:
-        await _deleteTrack(track, controller);
-      case _TrackAction.share:
-        await _shareTrack(track);
-      case _TrackAction.addToPlaylist:
-        if (!mounted) return;
-        final playlistC = TextEditingController();
-        final name = await showModalBottomSheet<String>(
-          context: context,
-          showDragHandle: true,
-          isScrollControlled: true,
-          builder: (ctx) => AnimatedPadding(
-            duration: const Duration(milliseconds: 150),
-            curve: Curves.easeOut,
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(ctx).bottom,
-            ),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenInset,
-                AppSpacing.sm,
-                AppSpacing.screenInset,
-                AppSpacing.xxl,
-              ),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Add to playlist',
-                    style: Theme.of(ctx).textTheme.titleLarge,
-                  ),
-                  const SizedBox(height: AppSpacing.md),
-                  if (controller.playlistNames.isNotEmpty)
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.sm,
-                      children: [
-                        for (final n in controller.playlistNames)
-                          ActionChip(
-                            label: Text(n),
-                            onPressed: () => Navigator.pop(ctx, n),
-                          ),
-                      ],
-                    ),
-                  const SizedBox(height: AppSpacing.md),
-                  TextField(
-                    controller: playlistC,
-                    decoration: const InputDecoration(
-                      labelText: 'New playlist name',
-                      hintText: 'Favorites',
-                    ),
-                    textCapitalization: TextCapitalization.words,
-                  ),
-                  const SizedBox(height: AppSpacing.lg),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => Navigator.pop(ctx),
-                          child: const Text('Cancel'),
-                        ),
-                      ),
-                      const SizedBox(width: AppSpacing.md),
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () =>
-                              Navigator.pop(ctx, playlistC.text.trim()),
-                          icon: PhosphorIcon(AppIcons.plusCircle, size: 18),
-                          label: const Text('Create & add'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ),
-        );
-        if (name != null && name.isNotEmpty && mounted) {
-          _showMsg(
-            controller.addTrackToPlaylist(track: track, playlistName: name),
-          );
-        }
-      case null:
-        break;
-    }
   }
 
   String _formatDuration(Duration d) {
@@ -447,15 +224,7 @@ class _SongsPageState extends State<SongsPage> {
                         FilledButton.tonalIcon(
                           onPressed: () {
                             controller.hapticMedium();
-                            final shuffled = [...tracks]..shuffle();
-                            if (shuffled.isNotEmpty) {
-                              controller.selectTrack(
-                                shuffled.first,
-                                queue: shuffled,
-                                autoplay: true,
-                                openPlayer: true,
-                              );
-                            }
+                            controller.playCollection(tracks, shuffle: true);
                           },
                           icon: PhosphorIcon(AppIcons.shuffle, size: 18),
                           label: const Text('Shuffle'),
@@ -509,7 +278,7 @@ class _SongsPageState extends State<SongsPage> {
                         'Download songs or import them from Settings.',
                         textAlign: TextAlign.center,
                         style: textTheme.bodySmall?.copyWith(
-                          color: scheme.outline,
+                          color: scheme.onSurfaceVariant,
                         ),
                       ),
                     ],
@@ -619,9 +388,10 @@ class _SongsPageState extends State<SongsPage> {
                               ),
                             ),
                             IconButton(
+                              tooltip: 'More actions',
                               icon: PhosphorIcon(AppIcons.more, size: 20),
                               color: scheme.onSurfaceVariant,
-                              onPressed: () => _openMenu(track, controller),
+                              onPressed: () => showTrackMenu(context, track),
                             ),
                           ],
                         ),

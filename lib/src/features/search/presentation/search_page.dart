@@ -6,6 +6,7 @@ import '../../../app/theme/design_tokens.dart';
 import '../../../core/models/music_models.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/track_artwork.dart';
+import '../../library/presentation/track_actions.dart';
 
 class SearchPage extends StatefulWidget {
   const SearchPage({super.key});
@@ -334,13 +335,10 @@ class _SearchTile extends StatelessWidget {
               ),
             ),
             IconButton(
-              onPressed: onTap,
-              icon: PhosphorIcon(
-                AppIcons.playCircle,
-                size: 26,
-                color: scheme.primary,
-              ),
-              padding: const EdgeInsets.all(AppSpacing.sm),
+              tooltip: 'More actions',
+              icon: PhosphorIcon(AppIcons.more),
+              color: scheme.onSurfaceVariant,
+              onPressed: () => showTrackMenu(context, track),
             ),
           ],
         ),

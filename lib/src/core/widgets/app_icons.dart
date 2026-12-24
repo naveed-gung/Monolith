@@ -18,26 +18,34 @@ class AppIcons {
       : PhosphorIcons.magnifyingGlass();
 
   // ── Transport (28–32 px) ──────────────────────────────────────────────────
-  static final PhosphorIconData play =
-      PhosphorIcons.play(PhosphorIconsStyle.fill);
-  static final PhosphorIconData pause =
-      PhosphorIcons.pause(PhosphorIconsStyle.fill);
-  static final PhosphorIconData skipBack =
-      PhosphorIcons.skipBack(PhosphorIconsStyle.fill);
-  static final PhosphorIconData skipForward =
-      PhosphorIcons.skipForward(PhosphorIconsStyle.fill);
-  static final PhosphorIconData playCircle =
-      PhosphorIcons.playCircle(PhosphorIconsStyle.fill);
-  static final PhosphorIconData pauseCircle =
-      PhosphorIcons.pauseCircle(PhosphorIconsStyle.fill);
+  static final PhosphorIconData play = PhosphorIcons.play(
+    PhosphorIconsStyle.fill,
+  );
+  static final PhosphorIconData pause = PhosphorIcons.pause(
+    PhosphorIconsStyle.fill,
+  );
+  static final PhosphorIconData skipBack = PhosphorIcons.skipBack(
+    PhosphorIconsStyle.fill,
+  );
+  static final PhosphorIconData skipForward = PhosphorIcons.skipForward(
+    PhosphorIconsStyle.fill,
+  );
+  static final PhosphorIconData playCircle = PhosphorIcons.playCircle(
+    PhosphorIconsStyle.fill,
+  );
+  static final PhosphorIconData pauseCircle = PhosphorIcons.pauseCircle(
+    PhosphorIconsStyle.fill,
+  );
 
   // ── Playback state toggles ────────────────────────────────────────────────
   static final PhosphorIconData shuffle = PhosphorIcons.shuffle();
-  static final PhosphorIconData shuffleFill =
-      PhosphorIcons.shuffle(PhosphorIconsStyle.fill);
+  static final PhosphorIconData shuffleFill = PhosphorIcons.shuffle(
+    PhosphorIconsStyle.fill,
+  );
   static final PhosphorIconData repeat = PhosphorIcons.repeat();
-  static final PhosphorIconData repeatFill =
-      PhosphorIcons.repeat(PhosphorIconsStyle.fill);
+  static final PhosphorIconData repeatFill = PhosphorIcons.repeat(
+    PhosphorIconsStyle.fill,
+  );
   static final PhosphorIconData repeatOne = PhosphorIcons.repeatOnce();
 
   // ── Inline actions (20 px) ────────────────────────────────────────────────
@@ -54,23 +62,27 @@ class AppIcons {
   static final PhosphorIconData inspect = PhosphorIcons.sparkle();
 
   // ── Downloader / import ───────────────────────────────────────────────────
-  static final PhosphorIconData downloadFill =
-      PhosphorIcons.downloadSimple(PhosphorIconsStyle.fill);
+  static final PhosphorIconData downloadFill = PhosphorIcons.downloadSimple(
+    PhosphorIconsStyle.fill,
+  );
   static final PhosphorIconData fileAudio = PhosphorIcons.fileAudio();
   static final PhosphorIconData musicNote = PhosphorIcons.musicNote();
   static final PhosphorIconData folderOpen = PhosphorIcons.folderOpen();
 
   // ── Theme toggles ─────────────────────────────────────────────────────────
   static final PhosphorIconData themeSystem = PhosphorIcons.circleHalf();
-  static final PhosphorIconData themeLight =
-      PhosphorIcons.sun(PhosphorIconsStyle.fill);
-  static final PhosphorIconData themeDark =
-      PhosphorIcons.moon(PhosphorIconsStyle.fill);
+  static final PhosphorIconData themeLight = PhosphorIcons.sun(
+    PhosphorIconsStyle.fill,
+  );
+  static final PhosphorIconData themeDark = PhosphorIcons.moon(
+    PhosphorIconsStyle.fill,
+  );
 
   // ── Settings / profile ────────────────────────────────────────────────────
   static final PhosphorIconData settings = PhosphorIcons.gear();
-  static final PhosphorIconData settingsFill =
-      PhosphorIcons.gear(PhosphorIconsStyle.fill);
+  static final PhosphorIconData settingsFill = PhosphorIcons.gear(
+    PhosphorIconsStyle.fill,
+  );
   static final PhosphorIconData person = PhosphorIcons.user();
   static final PhosphorIconData globe = PhosphorIcons.globe();
   static final PhosphorIconData compass = PhosphorIcons.compass();
@@ -78,4 +90,13 @@ class AppIcons {
   // ── Library ───────────────────────────────────────────────────────────────
   static final PhosphorIconData queue = PhosphorIcons.queue();
   static final PhosphorIconData scanDevice = PhosphorIcons.arrowsClockwise();
+  static final PhosphorIconData heart = PhosphorIcons.heart();
+  static final PhosphorIconData heartFill = PhosphorIcons.heart(
+    PhosphorIconsStyle.fill,
+  );
+  static final PhosphorIconData album = PhosphorIcons.vinylRecord();
+  static final PhosphorIconData playNext = PhosphorIcons.arrowBendDownRight();
+  static final PhosphorIconData back = PhosphorIcons.arrowLeft();
+  static final PhosphorIconData remove = PhosphorIcons.minusCircle();
+  static final PhosphorIconData dragHandle = PhosphorIcons.dotsSixVertical();
 }

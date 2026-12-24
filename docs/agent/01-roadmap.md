@@ -18,6 +18,7 @@ task below came from reading the code or running the tooling — no filler.
 |----|-------|----------|--------|--------|--------------|
 | TASK-26 | Some YouTube songs return 403 to every non-YouTube client (per-video attestation) | P1 | L | BLOCKED | 2026-12-24 |
 | TASK-27 | v1.6.0 UI pass: Downloads search/failures, first-run Library, artwork-tinted player, themed nav bar | P1 | M | DONE | 2026-12-24 |
+| TASK-28 | v1.6.0 collection pages, Library shelves, shuffle/queue/favorites, two-way page motion, cached covers | P1 | L | DONE | 2026-12-24 |
 | TASK-20 | Wi-Fi discovery hardening: real prefix, paced sweep, VPN warning, Connect by IP | P1 | M | IN-PROGRESS | 2026-12-21 |
 | TASK-21 | Android 17 `ACCESS_LOCAL_NETWORK` runtime permission before targetSdk 37 | P2 | S | TODO | 2026-12-21 |
 | TASK-22 | `test/nearby_test.dart` loopback tests collide with a running desktop Monolith on UDP 45881 | P3 | S | TODO | 2026-12-21 |
@@ -451,6 +452,19 @@ Unblocked videos download fully with the same code. The gate is per video.
 **Unblock**: only a supported YouTube route or an upstream change. Re-test after each
 `youtube_explode_dart` upgrade.
 **Verification**: `flutter test test/youtube_refusal_test.dart`.
+
+### TASK-28 Collection pages, queue and navigation motion
+Priority: P1 · Effort: L · Depends: — · Files: `app_controller.dart`, `collection_page.dart`, `track_actions.dart`, `queue_sheet.dart`, `music_shell.dart`, `track_artwork.dart`
+
+**How it works**: `openCollection` pushes on the shell's inner navigator, under the mini
+player and tab bar. A page opened from the player carries `fromPlayer`; `closeCollection`
+reopens the player before removing it, so always leave a page through that function.
+`collectionTransition` moves both pages. Covers decode at 256/600/1200 px only, so pages
+and the Hero share Flutter's image cache; do not add per-widget sizes. The tab bar stays
+mounted under the player (the player route's barrier blocks taps and semantics). Device
+songs keep play counts in prefs `pref_device_play_counts`; downloads keep theirs in the
+manifest.
+**Verify**: `flutter test test/collection_navigation_test.dart test/live_controller_regression_test.dart`
 
 ### TASK-27 v1.6.0 UI pass
 Priority: P1 · Effort: M · Depends: — · Files: `downloads_page.dart`, `library_page.dart`, `search_page.dart`, `music_shell.dart`, `glass_panel.dart`, `track_artwork.dart`

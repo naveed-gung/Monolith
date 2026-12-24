@@ -4,6 +4,11 @@ All notable changes to Monolith are documented here.
 
 ## [1.6.0] — 2026-12-24
 
+- Artist, album, playlist and mix pages open above the mini player and tab bar, each with Play, Shuffle and song actions. Artist and album names in the player and song menus link to them, and back returns to where you came from, including the player.
+- Library home has shelves: Recently played, Made for you, Artists and Albums, with **See all** pages.
+- Shuffle spreads artists apart and stays on after a restart. The queue opens in its own sheet: reorder, remove, **Play next** and **Add to queue** without interrupting the song.
+- Favorites, playlist rename and delete, and smart mixes (Recently played, Recently added, Most played, Never played) that also count songs already on the device.
+- Moving between player, artist, album and playlist animates both pages, forward and back, and can be interrupted. Covers no longer flash a placeholder when a page or the player opens, or lag behind after Next.
 - YouTube downloads that YouTube blocks now fail with the real reason and an **Import from Files** action. Some songs, mostly official music videos, return HTTP 403 to every client outside YouTube's own app; Monolith cannot download those. Songs YouTube does not block download as before.
 - A 403 on YouTube's video-only stream no longer stops an audio download that would have worked, and timeouts, sign-in checks and player changes each get their own message.
 - Downloads page: full-width search with a clear button once there is something to search, failed downloads show why in Recent activity, larger touch targets, and an import button when the list is empty.

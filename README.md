@@ -13,7 +13,7 @@ A personal music player for Android. Bring your own music, keep a local collecti
 
 **On a computer?** [Monolith Desktop](https://github.com/naveed-gung/Monolith-DE) is the companion Rust + Slint project. Windows is verified; Linux builds and Debian packaging remain pending. The apps share a visual identity, with separate libraries and no automatic cross-device sync.
 
-**v1.6.0 · Build 21 (Android only):** Clear reasons and a Files import when YouTube blocks a download, a cleaner Downloads page and first run, and a player tinted by the current artwork. See the [changelog](CHANGELOG.md).
+**v1.6.0 · Build 21 (Android only):** Artist, album, playlist and mix pages, a new Library home, smarter shuffle with an editable queue, favorites, smoother navigation, clear reasons and a Files import when YouTube blocks a download, a cleaner Downloads page and first run, and a player tinted by the current artwork. See the [changelog](CHANGELOG.md).
 
 ## Screenshots
 

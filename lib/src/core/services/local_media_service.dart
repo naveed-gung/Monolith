@@ -87,6 +87,9 @@ class LocalMediaService {
       source: TrackSource.device,
       filePath: song.data,
       artworkQueryId: song.id,
+      addedAt: song.dateAdded == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(song.dateAdded! * 1000),
     );
   }
 

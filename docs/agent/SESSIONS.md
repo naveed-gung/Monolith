@@ -11,7 +11,7 @@ verified-by: claude-code
 
 | Date | Agent | Work | Commit |
 |------|-------|------|--------|
-| 2026-12-24 | claude-code | v1.6.0 release; TASK-26 YouTube 403 diagnosed (blocked upstream, honest errors + import route); TASK-27 UI pass | tag v1.6.0 |
+| 2026-12-24 | claude-code | v1.6.0 release; TASK-26 YouTube 403 diagnosed (blocked upstream, honest errors + import route); TASK-27 UI pass; TASK-28 collection pages, queue, shuffle, page motion | tag v1.6.0 |
 | 2026-12-21 | claude-code | v1.5.4 release (Android only); TASK-25 iOS builds discontinued; TASK-20 desktop counterpart shipped | tag v1.5.4 |
 | 2026-12-21 | claude-code | TASK-23 premium touch pass (Pressable, gesture tracking, scrub-seek, theme transitions); TASK-24 logged | tag v1.5.4 |
 | 2026-12-21 | claude-code | TASK-20 Wi-Fi discovery hardening (Kotlin localNetworks, paced sweep, Connect by IP); TASK-21/22 logged; nearby test quote fix | tag v1.5.4 |

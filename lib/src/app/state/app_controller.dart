@@ -36,6 +36,10 @@ class MonolithController extends ChangeNotifier {
   static const _kEqGains = 'pref_eq_gains';
   static const _kSeenImportPrompt = 'pref_seen_import_prompt';
   static const _kRepeat = 'pref_repeat';
+  static const _kShuffle = 'pref_shuffle';
+  static const _kRecent = 'pref_recently_played';
+  static const _kDevicePlays = 'pref_device_play_counts';
+  static const favoritesPlaylist = 'Favorites';
   static const _kPlaylists = 'pref_playlists_v1';
   static const _kDownloadHistory = 'download_history_v1';
 
@@ -217,6 +221,11 @@ class MonolithController extends ChangeNotifier {
   bool _shuffleEnabled = false;
   List<String>? _collectionQueue;
   final List<String> _shuffledQueue = [];
+  Future<void> _queueSync = Future<void>.value();
+  List<String> _recentIds = const [];
+
+  /// Device songs have no manifest entry, so their play counts live in prefs.
+  Map<String, int> _devicePlays = {};
   String _searchQuery = '';
 
   List<Track> _tracks = const [];
@@ -364,21 +373,52 @@ class MonolithController extends ChangeNotifier {
   // ── Smart playlists (computed; no storage of their own) ──────────────────
   static final DateTime _epoch = DateTime.fromMillisecondsSinceEpoch(0);
   List<Track> get recentlyAdded =>
-      ([..._downloadedTracks]..sort(
-            (a, b) => (b.addedAt ?? _epoch).compareTo(a.addedAt ?? _epoch),
-          ))
+      (tracks
+              .where((t) => t.addedAt != null || t.source != TrackSource.device)
+              .toList()
+            ..sort(
+              (a, b) => (b.addedAt ?? _epoch).compareTo(a.addedAt ?? _epoch),
+            ))
           .take(50)
           .toList();
   List<Track> get mostPlayed =>
-      ([..._downloadedTracks]
-            ..sort((a, b) => b.playCount.compareTo(a.playCount)))
-          .where((t) => t.playCount > 0)
-          .toList();
-  List<Track> get neverPlayed =>
-      _downloadedTracks.where((t) => t.playCount == 0).toList();
+      tracks.where((t) => _playsOf(t) > 0).toList()
+        ..sort((a, b) => _playsOf(b).compareTo(_playsOf(a)));
+  List<Track> get neverPlayed => tracks.where((t) => _playsOf(t) == 0).toList();
+
+  int _playsOf(Track track) => track.source == TrackSource.device
+      ? _devicePlays[track.id] ?? 0
+      : track.playCount;
+
+  /// Last played first. Kept as IDs so device songs are remembered too.
+  List<Track> get recentlyPlayed => _tracksFor(_recentIds);
+
+  List<Track> _tracksFor(Iterable<String> ids) {
+    final byId = {for (final track in tracks) track.id: track};
+    return [for (final id in ids) ?byId[id]];
+  }
+
+  List<Track> tracksForArtist(String artist) {
+    final key = artist.trim().toLowerCase();
+    return tracks.where((t) => t.artist.trim().toLowerCase() == key).toList();
+  }
+
+  List<Track> tracksForAlbum(String album) {
+    final key = album.toLowerCase();
+    return tracks.where((t) => t.album.toLowerCase() == key).toList();
+  }
 
   /// Bump play count + lastPlayed for a downloaded/imported track and persist.
   void _registerPlay(Track track) {
+    _recentIds = [
+      track.id,
+      ..._recentIds.where((id) => id != track.id),
+    ].take(50).toList();
+    unawaited(_prefs?.setStringList(_kRecent, _recentIds));
+    if (track.source == TrackSource.device) {
+      _devicePlays[track.id] = (_devicePlays[track.id] ?? 0) + 1;
+      unawaited(_prefs?.setString(_kDevicePlays, jsonEncode(_devicePlays)));
+    }
     if (track.source != TrackSource.downloaded &&
         track.source != TrackSource.imported) {
       return;
@@ -390,20 +430,58 @@ class MonolithController extends ChangeNotifier {
     _downloadedTracks = _downloadedTracks
         .map((t) => t.id == track.id ? updated : t)
         .toList(growable: false);
+    // Keep both lists in step: a later duration save copies from _tracks and
+    // would otherwise write the old play count back.
+    _tracks = [for (final t in _tracks) t.id == track.id ? updated : t];
     unawaited(_downloadStore.saveTracks(_downloadedTracks));
   }
 
   List<String> get playlistNames =>
       _playlistTrackIds.keys.toList(growable: false);
   List<Track> tracksForPlaylist(String playlistName) {
-    final trackIds = _playlistTrackIds[playlistName];
-    if (trackIds == null || trackIds.isEmpty) {
-      return const [];
-    }
+    // Playlist order is the order songs were added, not library order.
+    return _tracksFor(_playlistTrackIds[playlistName] ?? const {});
+  }
 
-    return tracks
-        .where((track) => trackIds.contains(track.id))
-        .toList(growable: false);
+  bool isFavorite(Track track) =>
+      _playlistTrackIds[favoritesPlaylist]?.contains(track.id) ?? false;
+
+  void toggleFavorite(Track track) {
+    if (isFavorite(track)) {
+      removeTrackFromPlaylist(track: track, playlistName: favoritesPlaylist);
+    } else {
+      addTrackToPlaylist(track: track, playlistName: favoritesPlaylist);
+    }
+  }
+
+  /// False when the name is empty, taken, or the playlist is built in.
+  bool renamePlaylist(String from, String to) {
+    final name = to.trim();
+    if (from == favoritesPlaylist ||
+        name.isEmpty ||
+        !_playlistTrackIds.containsKey(from) ||
+        _playlistTrackIds.containsKey(name)) {
+      return false;
+    }
+    final renamed = {
+      for (final entry in _playlistTrackIds.entries)
+        entry.key == from ? name : entry.key: entry.value,
+    };
+    _playlistTrackIds
+      ..clear()
+      ..addAll(renamed);
+    _savePlaylists();
+    notifyListeners();
+    return true;
+  }
+
+  /// Removes the list only; its songs stay in the library.
+  void deletePlaylist(String name) {
+    if (name == favoritesPlaylist || _playlistTrackIds.remove(name) == null) {
+      return;
+    }
+    _savePlaylists();
+    notifyListeners();
   }
 
   Track? leadTrackForPlaylist(String playlistName) {
@@ -506,6 +584,100 @@ class MonolithController extends ChangeNotifier {
     if (_repeatMode == RepeatMode.one) return [tracks[_selectedTrackIndex]];
 
     return rotated.take(3).map((index) => tracks[index]).toList();
+  }
+
+  /// Everything after the current song in the order it will play.
+  List<Track> get queueTracks {
+    final queue = _queueIndicesForNavigation();
+    final at = queue.indexOf(_selectedTrackIndex);
+    if (at < 0) return const [];
+    return [for (final index in queue.skip(at + 1)) tracks[index]];
+  }
+
+  /// Plays a whole collection: in order, or shuffled from a random song.
+  void playCollection(Iterable<Track> collection, {bool shuffle = false}) {
+    final playable = collection.where((t) => t.canPlay).toList();
+    if (playable.isEmpty) return;
+    if (_shuffleEnabled != shuffle) {
+      _shuffleEnabled = shuffle;
+      _queueRevision++;
+      unawaited(_prefs?.setBool(_kShuffle, shuffle));
+    }
+    selectTrack(
+      shuffle
+          ? playable[math.Random().nextInt(playable.length)]
+          : playable.first,
+      queue: playable,
+    );
+  }
+
+  void playNext(Iterable<Track> items) => _enqueue(items, next: true);
+
+  void playLast(Iterable<Track> items) => _enqueue(items, next: false);
+
+  void _enqueue(Iterable<Track> items, {required bool next}) {
+    final currentId = currentTrack?.id;
+    final ids = {
+      for (final t in items)
+        if (t.canPlay && t.id != currentId) t.id,
+    };
+    if (ids.isEmpty) return;
+    final order = _playOrder..removeWhere(ids.contains);
+    // indexOf is -1 when nothing is current, which inserts at the front.
+    order.insertAll(
+      next && currentId != null ? order.indexOf(currentId) + 1 : order.length,
+      ids,
+    );
+    _setPlayOrder(order);
+  }
+
+  void removeFromQueue(Track track) {
+    if (track.id == currentTrack?.id) return;
+    _setPlayOrder(_playOrder..remove(track.id), removed: {track.id});
+  }
+
+  /// Moves an upcoming song. Both positions index into [queueTracks], and [to]
+  /// is the final position.
+  void moveInQueue(int from, int to) {
+    final upcoming = [for (final t in queueTracks) t.id];
+    if (from < 0 || from >= upcoming.length || from == to) return;
+    final order = _playOrder;
+    final played = order.take(order.length - upcoming.length).toList();
+    final id = upcoming.removeAt(from);
+    upcoming.insert(to.clamp(0, upcoming.length), id);
+    _setPlayOrder([...played, ...upcoming]);
+  }
+
+  void clearQueue() {
+    final upcoming = {for (final t in queueTracks) t.id};
+    if (upcoming.isEmpty) return;
+    _setPlayOrder(
+      _playOrder..removeWhere(upcoming.contains),
+      removed: upcoming,
+    );
+  }
+
+  List<String> get _playOrder => [
+    for (final index in _queueIndicesForNavigation()) tracks[index].id,
+  ];
+
+  void _setPlayOrder(List<String> order, {Set<String> removed = const {}}) {
+    if (_shuffleEnabled) {
+      // The unshuffled order survives, so turning shuffle off returns to it.
+      final base = (_collectionQueue ?? [for (final t in tracks) t.id])
+          .where((id) => !removed.contains(id))
+          .toList();
+      final known = base.toSet();
+      _collectionQueue = [...base, ...order.where((id) => !known.contains(id))];
+      _shuffledQueue
+        ..clear()
+        ..addAll(order);
+    } else {
+      _collectionQueue = order;
+    }
+    _queueRevision++;
+    _queueSync = _queueSync.then((_) => _syncUpcoming());
+    notifyListeners();
   }
 
   void selectTab(AppTab tab) {
@@ -625,6 +797,7 @@ class MonolithController extends ChangeNotifier {
 
   void toggleShuffle() {
     _shuffleEnabled = !_shuffleEnabled;
+    unawaited(_prefs?.setBool(_kShuffle, _shuffleEnabled));
     _shuffledQueue.clear();
     if (_shuffleEnabled) _resetShuffle(currentTrack?.id);
     _queueRevision++;
@@ -1607,8 +1780,11 @@ class MonolithController extends ChangeNotifier {
     if (!_shuffleEnabled) return ids.map((id) => byId[id]!).toList();
     // Preserve the visited order across refreshes and removals. New tracks go
     // at the end so Previous always reverses Next within this shuffle cycle.
-    _shuffledQueue.removeWhere((id) => !ids.contains(id));
-    final added = ids.where((id) => !_shuffledQueue.contains(id)).toList()
+    if (_shuffledQueue.isEmpty) _resetShuffle(currentTrack?.id);
+    final wanted = ids.toSet();
+    _shuffledQueue.removeWhere((id) => !wanted.contains(id));
+    final known = _shuffledQueue.toSet();
+    final added = ids.where((id) => !known.contains(id)).toList()
       ..shuffle(math.Random());
     _shuffledQueue.addAll(added);
     return _shuffledQueue.map((id) => byId[id]!).toList();
@@ -1620,9 +1796,22 @@ class MonolithController extends ChangeNotifier {
             .where((id) => id != currentId)
             .toList()
           ..shuffle(math.Random());
+    final order = [?currentId, ...ids];
+    // Pure random clumps artists together. Swap in the next different artist
+    // whenever two neighbours match, until only one artist is left.
+    final artists = {for (final t in tracks) t.id: t.artist.toLowerCase()};
+    for (var i = 1; i < order.length; i++) {
+      final previous = artists[order[i - 1]];
+      if (artists[order[i]] != previous) continue;
+      final swap = order.indexWhere((id) => artists[id] != previous, i + 1);
+      if (swap < 0) break;
+      final id = order[i];
+      order[i] = order[swap];
+      order[swap] = id;
+    }
     _shuffledQueue
       ..clear()
-      ..addAll([?currentId, ...ids]);
+      ..addAll(order);
   }
 
   void _savePlaylists() {
@@ -1717,6 +1906,15 @@ class MonolithController extends ChangeNotifier {
       (mode) => mode.name == p.getString(_kRepeat),
       orElse: () => RepeatMode.off,
     );
+    _shuffleEnabled = p.getBool(_kShuffle) ?? false;
+    _recentIds = p.getStringList(_kRecent) ?? const [];
+    try {
+      _devicePlays = Map<String, int>.from(
+        jsonDecode(p.getString(_kDevicePlays) ?? '{}') as Map,
+      );
+    } catch (_) {
+      _devicePlays = {}; // Unreadable counts only cost the mixes their history.
+    }
     _themePreference = ThemePreference.values.firstWhere(
       (e) => e.name == (p.getString(_kTheme) ?? ''),
       orElse: () => ThemePreference.system,
@@ -2139,35 +2337,13 @@ class MonolithController extends ChangeNotifier {
           index: _audioQueueIds.indexOf(track.id),
         );
       } else {
-        final sources = <AudioSource>[];
-        final ids = <String>[];
-        for (final trackIndex in _queueIndicesForNavigation()) {
-          final candidate = tracks[trackIndex];
-          if (!candidate.canPlay) continue;
-          final path = await _downloadStore.resolveTrackPath(
-            candidate.filePath,
-          );
-          if (generation != _sourceGeneration) return;
-          final uri = path == null ? null : Uri.tryParse(path);
-          final isMediaUri =
-              uri?.scheme == 'content' || uri?.scheme == 'ipod-library';
-          if (path == null || (!isMediaUri && !await File(path).exists())) {
-            if (candidate.id == track.id) {
-              throw StateError('The original audio file is missing.');
-            }
-            continue;
-          }
-          if (candidate.id == track.id && !isMediaUri) {
-            await _downloadStore.readAudioMetadata(path);
-          }
-          ids.add(candidate.id);
-          sources.add(
-            AudioSource.uri(
-              isMediaUri ? uri! : Uri.file(path),
-              tag: _mediaItemForTrack(candidate.copyWith(filePath: path)),
-            ),
-          );
-        }
+        final built = await _buildSources(
+          _queueIndicesForNavigation(),
+          generation,
+          requiredId: track.id,
+        );
+        if (built == null) return;
+        final (ids, sources) = built;
         final selectedIndex = ids.indexOf(track.id);
         if (selectedIndex < 0) {
           throw StateError('The selected song is unavailable.');
@@ -2210,6 +2386,89 @@ class MonolithController extends ChangeNotifier {
       debugPrint('Playback load failed for ${track.id}: $error');
     }
     notifyListeners();
+  }
+
+  /// Resolves playable files in order, skipping missing ones. Null when a newer
+  /// load replaced this one; throws when [requiredId] has no file.
+  Future<(List<String>, List<AudioSource>)?> _buildSources(
+    List<int> indices,
+    int generation, {
+    String? requiredId,
+  }) async {
+    final sources = <AudioSource>[];
+    final ids = <String>[];
+    for (final candidate in [for (final i in indices) tracks[i]]) {
+      if (!candidate.canPlay) continue;
+      final path = await _downloadStore.resolveTrackPath(candidate.filePath);
+      if (generation != _sourceGeneration) return null;
+      final uri = path == null ? null : Uri.tryParse(path);
+      final isMediaUri =
+          uri?.scheme == 'content' || uri?.scheme == 'ipod-library';
+      if (path == null || (!isMediaUri && !await File(path).exists())) {
+        if (candidate.id == requiredId) {
+          throw StateError('The original audio file is missing.');
+        }
+        continue;
+      }
+      if (candidate.id == requiredId && !isMediaUri) {
+        await _downloadStore.readAudioMetadata(path);
+      }
+      ids.add(candidate.id);
+      sources.add(
+        AudioSource.uri(
+          isMediaUri ? uri! : Uri.file(path),
+          tag: _mediaItemForTrack(candidate.copyWith(filePath: path)),
+        ),
+      );
+    }
+    return generation == _sourceGeneration ? (ids, sources) : null;
+  }
+
+  /// Applies a queue edit to the native player without interrupting the song
+  /// that is playing: only the part after it is replaced.
+  Future<void> _syncUpcoming() async {
+    final track = currentTrack;
+    if (_isDisposed ||
+        track == null ||
+        _loadedTrackId != track.id ||
+        _loadedQueueRevision == _queueRevision) {
+      return; // Nothing loaded yet: the next play loads the edited queue.
+    }
+    final generation = _sourceGeneration;
+    final revision = _queueRevision;
+    final order = _queueIndicesForNavigation();
+    final split = order.indexOf(_selectedTrackIndex);
+    final at = _audioQueueIds.indexOf(track.id);
+    final loaded = _audioQueueIds.toSet();
+    final played = [
+      for (final i in order.take(math.max(split, 0)))
+        if (loaded.contains(tracks[i].id)) tracks[i].id,
+    ];
+    if (split >= 0 &&
+        at >= 0 &&
+        listEquals(played, _audioQueueIds.sublist(0, at))) {
+      try {
+        final built = await _buildSources(order.sublist(split + 1), generation);
+        if (built == null || _isDisposed) return;
+        if (currentTrack?.id == track.id) {
+          final (ids, sources) = built;
+          final end = _audioQueueIds.length;
+          _audioQueueIds = [..._audioQueueIds.take(at + 1), ...ids];
+          if (end > at + 1) {
+            await _audioPlayer.removeAudioSourceRange(at + 1, end);
+          }
+          if (generation != _sourceGeneration) return;
+          if (sources.isNotEmpty) await _audioPlayer.addAudioSources(sources);
+          if (generation == _sourceGeneration) _loadedQueueRevision = revision;
+          return;
+        }
+      } catch (error) {
+        debugPrint('Queue edit fell back to a reload: $error');
+        _loadedQueueRevision = -1;
+      }
+    }
+    if (_isDisposed || generation != _sourceGeneration) return;
+    await _syncSelectedTrack(autoplay: _audioPlayer.playing);
   }
 
   Future<void> _finishVolumeTransition(int generation, double target) async {

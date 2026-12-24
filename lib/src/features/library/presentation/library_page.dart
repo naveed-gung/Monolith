@@ -11,11 +11,10 @@ import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../../shared/widgets/app_download_indicator.dart';
 import '../../nearby/presentation/nearby_page.dart';
-import '../../nearby/presentation/nearby_share_sheet.dart';
+import 'collection_page.dart';
+import 'track_actions.dart';
 
 enum _SortOrder { aToZ, zToA, newest, oldest }
-
-enum _TrackAction { edit, delete, addToPlaylist, share, removeFromPlaylist }
 
 class LibraryPage extends StatefulWidget {
   const LibraryPage({super.key, this.onOpenSettings, this.onSwipeToNextTab});
@@ -28,29 +27,6 @@ class LibraryPage extends StatefulWidget {
 
 class _LibraryPageState extends State<LibraryPage> {
   _SortOrder _sortOrder = _SortOrder.aToZ;
-  // Non-null when user has drilled into an artist / album / playlist
-  String? _drillItem;
-
-  // ── Smart (virtual) playlists ─────────────────────────────────────────────
-  static const _smartRecent = 'Recently added';
-  static const _smartMost = 'Most played';
-  static const _smartNever = 'Never played';
-  static const _smartNames = [_smartRecent, _smartMost, _smartNever];
-
-  /// Returns the computed track list for a smart-playlist name, or null if the
-  /// name isn't a smart playlist.
-  List<Track>? _smartListFor(MonolithController controller, String name) {
-    switch (name) {
-      case _smartRecent:
-        return controller.recentlyAdded;
-      case _smartMost:
-        return controller.mostPlayed;
-      case _smartNever:
-        return controller.neverPlayed;
-    }
-    return null;
-  }
-
   // ── Sort helpers ────────────────────────────────────────────────────────
 
   List<Track> _sortedTracks(List<Track> src) {
@@ -96,278 +72,19 @@ class _LibraryPageState extends State<LibraryPage> {
       ..showSnackBar(SnackBar(content: Text(msg)));
   }
 
-  Future<void> _editTrack(Track track, MonolithController controller) async {
-    final titleC = TextEditingController(text: track.title);
-    final artistC = TextEditingController(text: track.artist);
-    final albumC = TextEditingController(text: track.album);
-    final save = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Edit details'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: titleC,
-              decoration: const InputDecoration(labelText: 'Title'),
-              textCapitalization: TextCapitalization.words,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: artistC,
-              decoration: const InputDecoration(labelText: 'Artist'),
-              textCapitalization: TextCapitalization.words,
-            ),
-            const SizedBox(height: AppSpacing.md),
-            TextField(
-              controller: albumC,
-              decoration: const InputDecoration(labelText: 'Album'),
-              textCapitalization: TextCapitalization.words,
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Save'),
-          ),
-        ],
-      ),
-    );
-    final t = titleC.text;
-    final a = artistC.text;
-    final al = albumC.text;
-    if (save != true || !mounted) return;
-    _showMsg(
-      await controller.renameTrackMetadata(
-        track: track,
-        title: t,
-        artist: a,
-        album: al,
-      ),
-    );
-  }
-
-  Future<void> _deleteTrack(Track track, MonolithController controller) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Remove track'),
-        content: Text('Remove ${track.title} from your library?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Keep'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
-    );
-    if (ok != true || !mounted) return;
-    _showMsg(await controller.deleteTrack(track));
-  }
-
-  Future<void> _addToPlaylist(
-    Track track,
-    MonolithController controller,
-  ) async {
-    final playlistC = TextEditingController();
-    final name = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      // Let the sheet grow taller than half-screen and ride above the
-      // keyboard: viewInsets padding lifts the text field clear of it.
-      isScrollControlled: true,
-      builder: (ctx) => AnimatedPadding(
-        duration: const Duration(milliseconds: 150),
-        curve: Curves.easeOut,
-        padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(ctx).bottom),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            AppSpacing.screenInset,
-            AppSpacing.sm,
-            AppSpacing.screenInset,
-            AppSpacing.xxl,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Add to playlist',
-                style: Theme.of(ctx).textTheme.titleLarge,
-              ),
-              const SizedBox(height: AppSpacing.md),
-              if (controller.playlistNames.isNotEmpty)
-                Wrap(
-                  spacing: AppSpacing.sm,
-                  runSpacing: AppSpacing.sm,
-                  children: [
-                    for (final n in controller.playlistNames)
-                      ActionChip(
-                        label: Text(n),
-                        onPressed: () => Navigator.pop(ctx, n),
-                      ),
-                  ],
-                ),
-              const SizedBox(height: AppSpacing.md),
-              TextField(
-                controller: playlistC,
-                decoration: const InputDecoration(
-                  labelText: 'New playlist name',
-                  hintText: 'Night drive mix',
-                ),
-                textCapitalization: TextCapitalization.words,
-              ),
-              const SizedBox(height: AppSpacing.lg),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Cancel'),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () =>
-                          Navigator.pop(ctx, playlistC.text.trim()),
-                      icon: PhosphorIcon(AppIcons.plusCircle, size: 18),
-                      label: const Text('Create & add'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (name == null || name.isEmpty || !mounted) return;
-    _showMsg(controller.addTrackToPlaylist(track: track, playlistName: name));
-  }
-
-  Future<void> _shareTrack(Track track) async {
-    try {
-      await showTrackShareSheet(context, track);
-    } catch (e) {
-      _showMsg('Sharing failed: $e');
-    }
-  }
-
-  Future<void> _openMenu(
-    Track track,
-    MonolithController controller, {
-    String? playlistContext,
-  }) async {
-    final action = await showModalBottomSheet<_TrackAction>(
-      context: context,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.md,
-          AppSpacing.sm,
-          AppSpacing.md,
-          AppSpacing.xl,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: PhosphorIcon(AppIcons.edit),
-              title: const Text('Edit details'),
-              onTap: () => Navigator.pop(ctx, _TrackAction.edit),
-            ),
-            ListTile(
-              leading: PhosphorIcon(AppIcons.addToPlaylist),
-              title: const Text('Add to playlist'),
-              onTap: () => Navigator.pop(ctx, _TrackAction.addToPlaylist),
-            ),
-            ListTile(
-              leading: PhosphorIcon(AppIcons.share),
-              title: const Text('Share'),
-              onTap: () => Navigator.pop(ctx, _TrackAction.share),
-            ),
-            if (playlistContext != null)
-              ListTile(
-                leading: PhosphorIcon(AppIcons.delete),
-                title: const Text('Remove from playlist'),
-                onTap: () =>
-                    Navigator.pop(ctx, _TrackAction.removeFromPlaylist),
-              ),
-            ListTile(
-              leading: PhosphorIcon(AppIcons.delete),
-              title: const Text('Delete'),
-              onTap: () => Navigator.pop(ctx, _TrackAction.delete),
-            ),
-          ],
-        ),
-      ),
-    );
-    switch (action) {
-      case _TrackAction.edit:
-        await _editTrack(track, controller);
-      case _TrackAction.delete:
-        await _deleteTrack(track, controller);
-      case _TrackAction.addToPlaylist:
-        await _addToPlaylist(track, controller);
-      case _TrackAction.share:
-        await _shareTrack(track);
-      case _TrackAction.removeFromPlaylist:
-        if (playlistContext != null) {
-          _showMsg(
-            controller.removeTrackFromPlaylist(
-              track: track,
-              playlistName: playlistContext,
-            ),
-          );
-        }
-      case null:
-        return;
-    }
-  }
-
   // ── Create playlist ───────────────────────────────────────────────────────
 
   Future<void> _createPlaylist(MonolithController controller) async {
-    final nameC = TextEditingController();
-    final name = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('New playlist'),
-        content: TextField(
-          controller: nameC,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Playlist name',
-            hintText: 'Night drive mix',
-          ),
-          textCapitalization: TextCapitalization.words,
-          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, nameC.text.trim()),
-            child: const Text('Create'),
-          ),
-        ],
-      ),
+    final name = await askPlaylistName(
+      context,
+      title: 'New playlist',
+      action: 'Create',
     );
-    if (name == null || name.isEmpty || !mounted) return;
-    controller.createEmptyPlaylist(name);
-    _showMsg('Created playlist "$name".');
+    if (name == null || !mounted) return;
+    if (!controller.playlistNames.contains(name)) {
+      controller.createEmptyPlaylist(name);
+    }
+    openCollection(context, CollectionKind.playlist, name);
   }
 
   @override
@@ -377,99 +94,51 @@ class _LibraryPageState extends State<LibraryPage> {
     final textTheme = Theme.of(context).textTheme;
     final isLight = Theme.of(context).brightness == Brightness.light;
 
-    // When drilling into a category item, compute which tracks to show
-    Widget contentSliver;
-    if (_drillItem != null) {
-      final cat = controller.selectedCategory;
-      final List<Track> drillTracks;
-      if (cat == LibraryCategory.artists) {
-        drillTracks = _sortedTracks(
-          controller.tracks.where((t) => t.artist == _drillItem).toList(),
-        );
-      } else if (cat == LibraryCategory.albums) {
-        drillTracks = _sortedTracks(
-          controller.tracks.where((t) => t.album == _drillItem).toList(),
-        );
-      } else if (cat == LibraryCategory.playlists) {
-        // Smart virtual playlists keep their intrinsic order; real playlists
-        // honour the chosen sort. Real playlists win on a name clash.
-        final smart = controller.playlistNames.contains(_drillItem)
-            ? null
-            : _smartListFor(controller, _drillItem!);
-        drillTracks =
-            smart ?? _sortedTracks(controller.tracksForPlaylist(_drillItem!));
-      } else {
-        drillTracks = const [];
-      }
-
-      final isSmartDrill =
-          cat == LibraryCategory.playlists &&
-          !controller.playlistNames.contains(_drillItem) &&
-          _smartNames.contains(_drillItem);
-
-      contentSliver = _DrillTrackList(
-        title: _drillItem!,
-        tracks: drillTracks,
+    final sortBtn = PopupMenuButton<_SortOrder>(
+      tooltip: 'Sort',
+      padding: EdgeInsets.zero,
+      icon: PhosphorIcon(
+        PhosphorIcons.arrowsDownUp(),
+        size: 18,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
+      initialValue: _sortOrder,
+      onSelected: (o) => setState(() => _sortOrder = o),
+      itemBuilder: (_) => const [
+        PopupMenuItem(value: _SortOrder.aToZ, child: Text('A → Z')),
+        PopupMenuItem(value: _SortOrder.zToA, child: Text('Z → A')),
+        PopupMenuItem(value: _SortOrder.newest, child: Text('Newest first')),
+        PopupMenuItem(value: _SortOrder.oldest, child: Text('Oldest first')),
+      ],
+    );
+    final contentSliver = switch (controller.selectedCategory) {
+      LibraryCategory.tracks => _TracksSilver(
         controller: controller,
-        playlistContext: (cat == LibraryCategory.playlists && !isSmartDrill)
-            ? _drillItem
-            : null,
-        onBack: () => setState(() => _drillItem = null),
-        onMenu: (t, {String? playlistContext}) =>
-            _openMenu(t, controller, playlistContext: playlistContext),
-      );
-    } else {
-      final sortBtn = PopupMenuButton<_SortOrder>(
-        tooltip: 'Sort',
-        padding: EdgeInsets.zero,
-        icon: PhosphorIcon(
-          PhosphorIcons.arrowsDownUp(),
-          size: 18,
-          color: Theme.of(context).colorScheme.onSurfaceVariant,
-        ),
-        initialValue: _sortOrder,
-        onSelected: (o) => setState(() => _sortOrder = o),
-        itemBuilder: (_) => const [
-          PopupMenuItem(value: _SortOrder.aToZ, child: Text('A → Z')),
-          PopupMenuItem(value: _SortOrder.zToA, child: Text('Z → A')),
-          PopupMenuItem(value: _SortOrder.newest, child: Text('Newest first')),
-          PopupMenuItem(value: _SortOrder.oldest, child: Text('Oldest first')),
-        ],
-      );
-      contentSliver = switch (controller.selectedCategory) {
-        LibraryCategory.tracks => _TracksSilver(
-          controller: controller,
-          sortedTracks: _sortedTracks(controller.tracks),
-          sortedHighlights: _sortedTracks(controller.highlightedTracks),
-          onMenu: (t) => _openMenu(t, controller),
-          sortButton: sortBtn,
-        ),
-        LibraryCategory.artists => _ArtistSliver(
-          controller: controller,
-          sortedArtists: _sortedStrings(controller.libraryArtists),
-          onDrillIn: (name) => setState(() => _drillItem = name),
-          sortButton: sortBtn,
-        ),
-        LibraryCategory.albums => _AlbumSliver(
-          controller: controller,
-          sortedHighlights: _sortedTracks(controller.albumHighlights),
-          onDrillIn: (name) => setState(() => _drillItem = name),
-          sortButton: sortBtn,
-        ),
-        LibraryCategory.playlists => _PlaylistSliver(
-          controller: controller,
-          sortedPlaylists: _sortedStrings(controller.playlistNames),
-          smartPlaylists: {
-            _smartRecent: controller.recentlyAdded.length,
-            _smartMost: controller.mostPlayed.length,
-            _smartNever: controller.neverPlayed.length,
-          },
-          onDrillIn: (name) => setState(() => _drillItem = name),
-          onCreatePlaylist: () => _createPlaylist(controller),
-          sortButton: sortBtn,
-        ),
-      };
-    }
+        sortedTracks: _sortedTracks(controller.tracks),
+        sortButton: sortBtn,
+      ),
+      LibraryCategory.artists => _ArtistSliver(
+        controller: controller,
+        sortedArtists: _sortedStrings(controller.libraryArtists),
+        onDrillIn: (name) =>
+            openCollection(context, CollectionKind.artist, name),
+        sortButton: sortBtn,
+      ),
+      LibraryCategory.albums => _AlbumSliver(
+        controller: controller,
+        sortedHighlights: _sortedTracks(controller.albumHighlights),
+        onDrillIn: (name) =>
+            openCollection(context, CollectionKind.album, name),
+        sortButton: sortBtn,
+      ),
+      LibraryCategory.playlists => _PlaylistSliver(
+        controller: controller,
+        sortedPlaylists: _sortedStrings(controller.playlistNames),
+        onDrillIn: (kind, name) => openCollection(context, kind, name),
+        onCreatePlaylist: () => _createPlaylist(controller),
+        sortButton: sortBtn,
+      ),
+    };
 
     final categories = LibraryCategory.values;
 
@@ -488,22 +157,16 @@ class _LibraryPageState extends State<LibraryPage> {
           final curIndex = categories.indexOf(controller.selectedCategory);
           if (curIndex < categories.length - 1) {
             controller.hapticLight();
-            setState(() => _drillItem = null);
             controller.selectLibraryCategory(categories[curIndex + 1]);
           } else {
             widget.onSwipeToNextTab?.call();
           }
         } else if (velocity > 250) {
-          // Swiped right -> reverse sub-tab or exit drill-in
-          if (_drillItem != null) {
+          // Swiped right -> previous sub-tab
+          final curIndex = categories.indexOf(controller.selectedCategory);
+          if (curIndex > 0) {
             controller.hapticLight();
-            setState(() => _drillItem = null);
-          } else {
-            final curIndex = categories.indexOf(controller.selectedCategory);
-            if (curIndex > 0) {
-              controller.hapticLight();
-              controller.selectLibraryCategory(categories[curIndex - 1]);
-            }
+            controller.selectLibraryCategory(categories[curIndex - 1]);
           }
         }
       },
@@ -756,8 +419,6 @@ class _LibraryPageState extends State<LibraryPage> {
               ),
             ),
 
-          if (controller.tracks.isNotEmpty && _drillItem == null)
-            SliverToBoxAdapter(child: _RecentShelf(controller: controller)),
           if (controller.tracks.isEmpty && !controller.isLibraryLoading)
             SliverToBoxAdapter(
               child: Padding(
@@ -804,19 +465,20 @@ class _LibraryPageState extends State<LibraryPage> {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(
                   AppSpacing.screenInset,
-                  AppSpacing.xxl,
-                  AppSpacing.screenInset,
                   0,
+                  AppSpacing.screenInset,
+                  AppSpacing.sm,
                 ),
                 child: _CategoryTabs(
                   selected: controller.selectedCategory,
-                  onSelected: (cat) {
-                    setState(() => _drillItem = null);
-                    controller.selectLibraryCategory(cat);
-                  },
+                  onSelected: controller.selectLibraryCategory,
                 ),
               ),
             ),
+
+          if (controller.tracks.isNotEmpty &&
+              controller.selectedCategory == LibraryCategory.tracks)
+            SliverToBoxAdapter(child: _HomeShelves(controller: controller)),
 
           // ── Content ───────────────────────────────────────────────────
           if (hasContent)
@@ -837,82 +499,135 @@ class _LibraryPageState extends State<LibraryPage> {
 
 // ── Now Playing Hero ────────────────────────────────────────────────────────
 
-class _RecentShelf extends StatelessWidget {
-  const _RecentShelf({required this.controller});
+class _HomeShelves extends StatelessWidget {
+  const _HomeShelves({required this.controller});
   final MonolithController controller;
+
   @override
   Widget build(BuildContext context) {
-    final tracks = [...controller.tracks]
-      ..sort(
-        (a, b) =>
-            (b.addedAt ?? DateTime(0)).compareTo(a.addedAt ?? DateTime(0)),
+    final favorites = controller.tracksForPlaylist(
+      MonolithController.favoritesPlaylist,
+    );
+    final mixes = [
+      for (final mix in SmartMix.values)
+        if (mix.tracks(controller).isNotEmpty) mix,
+    ];
+    final hasFavorites = favorites.isNotEmpty;
+    final artists = controller.libraryArtists;
+    final albums = controller.albumHighlights;
+
+    Widget songs(SmartMix mix) {
+      final tracks = mix.tracks(controller);
+      if (tracks.isEmpty) return const SizedBox.shrink();
+      return Shelf(
+        title: mix.title,
+        itemCount: tracks.length.clamp(0, 12),
+        onSeeAll: () =>
+            openCollection(context, CollectionKind.smart, mix.title),
+        itemBuilder: (context, i) => CollectionCard(
+          cover: CollectionCover(tracks: [tracks[i]], icon: mix.icon),
+          title: tracks[i].title,
+          subtitle: tracks[i].artist,
+          onTap: () => controller.selectTrack(
+            tracks[i],
+            openPlayer: true,
+            queue: tracks,
+          ),
+          onLongPress: () => showTrackMenu(context, tracks[i]),
+        ),
       );
-    final recent = tracks.take(8).toList();
-    final theme = Theme.of(context);
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(
-            horizontal: AppSpacing.screenInset,
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.screenInset,
+            AppSpacing.sm,
+            AppSpacing.screenInset,
+            0,
           ),
-          child: Text('Recently added', style: theme.textTheme.titleMedium),
+          child: PlayShuffleButtons(
+            onPlay: () => controller.playCollection(controller.tracks),
+            onShuffle: () =>
+                controller.playCollection(controller.tracks, shuffle: true),
+          ),
         ),
-        const SizedBox(height: 14),
-        SizedBox(
-          height: 160 + MediaQuery.textScalerOf(context).scale(30),
-          child: ListView.separated(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.screenInset,
-            ),
-            scrollDirection: Axis.horizontal,
-            itemCount: recent.length,
-            separatorBuilder: (_, _) => const SizedBox(width: 16),
+        songs(SmartMix.recentlyPlayed),
+        if (hasFavorites || mixes.isNotEmpty)
+          Shelf(
+            title: 'Made for you',
+            itemCount: mixes.length + (hasFavorites ? 1 : 0),
             itemBuilder: (context, i) {
-              final track = recent[i];
-              return SizedBox(
-                width: 132,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => controller.selectTrack(
-                    track,
-                    openPlayer: true,
-                    queue: recent,
+              if (hasFavorites && i == 0) {
+                return CollectionCard(
+                  cover: CollectionCover(
+                    tracks: favorites,
+                    icon: AppIcons.heartFill,
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      SizedBox.square(
-                        dimension: 132,
-                        child: TrackArtwork(
-                          track: track,
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      Text(
-                        track.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      Text(
-                        track.artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
+                  title: MonolithController.favoritesPlaylist,
+                  subtitle: songCount(favorites.length),
+                  onTap: () => openCollection(
+                    context,
+                    CollectionKind.playlist,
+                    MonolithController.favoritesPlaylist,
                   ),
-                ),
+                );
+              }
+              final mix = mixes[hasFavorites ? i - 1 : i];
+              final tracks = mix.tracks(controller);
+              return CollectionCard(
+                cover: CollectionCover(tracks: tracks, icon: mix.icon),
+                title: mix.title,
+                subtitle: songCount(tracks.length),
+                onTap: () =>
+                    openCollection(context, CollectionKind.smart, mix.title),
               );
             },
           ),
-        ),
+        songs(SmartMix.recentlyAdded),
+        if (artists.length > 1)
+          Shelf(
+            title: 'Artists',
+            itemCount: artists.length.clamp(0, 12),
+            onSeeAll: () =>
+                controller.selectLibraryCategory(LibraryCategory.artists),
+            itemBuilder: (context, i) {
+              final tracks = controller.tracksForArtist(artists[i]);
+              return CollectionCard(
+                cover: CollectionCover(
+                  tracks: tracks,
+                  icon: AppIcons.person,
+                  collage: false,
+                  radius: AppRadii.pill,
+                ),
+                title: artists[i],
+                subtitle: songCount(tracks.length),
+                centered: true,
+                onTap: () =>
+                    openCollection(context, CollectionKind.artist, artists[i]),
+              );
+            },
+          ),
+        if (albums.length > 1)
+          Shelf(
+            title: 'Albums',
+            itemCount: albums.length.clamp(0, 12),
+            onSeeAll: () =>
+                controller.selectLibraryCategory(LibraryCategory.albums),
+            itemBuilder: (context, i) => CollectionCard(
+              cover: CollectionCover(tracks: [albums[i]], icon: AppIcons.album),
+              title: albums[i].album,
+              subtitle: albums[i].artist,
+              onTap: () => openCollection(
+                context,
+                CollectionKind.album,
+                albums[i].album,
+              ),
+            ),
+          ),
+        const SizedBox(height: AppSpacing.lg),
       ],
     );
   }
@@ -981,129 +696,15 @@ class _CategoryTabs extends StatelessWidget {
 
 // ── Drill-down track list ────────────────────────────────────────────────────
 
-class _DrillTrackList extends StatelessWidget {
-  const _DrillTrackList({
-    required this.title,
-    required this.tracks,
-    required this.controller,
-    required this.onBack,
-    required this.onMenu,
-    this.playlistContext,
-  });
-
-  final String title;
-  final List<Track> tracks;
-  final MonolithController controller;
-  final VoidCallback onBack;
-  final Future<void> Function(Track, {String? playlistContext}) onMenu;
-  final String? playlistContext;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return SliverList(
-      delegate: SliverChildBuilderDelegate((context, index) {
-        // index 0: back header
-        if (index == 0) {
-          return Padding(
-            padding: const EdgeInsets.only(bottom: AppSpacing.lg),
-            child: Row(
-              children: [
-                IconButton(
-                  onPressed: onBack,
-                  icon: PhosphorIcon(PhosphorIcons.caretLeft(), size: 22),
-                  color: scheme.primary,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(
-                    minWidth: 32,
-                    minHeight: 32,
-                  ),
-                ),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: textTheme.titleLarge?.copyWith(
-                          fontWeight: AppType.title,
-                        ),
-                      ),
-                      Text(
-                        '${tracks.length} track${tracks.length == 1 ? '' : 's'}',
-                        style: textTheme.bodySmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          );
-        }
-
-        if (tracks.isEmpty) {
-          return Padding(
-            padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxl),
-            child: Center(
-              child: Text(
-                'No tracks here yet',
-                style: textTheme.bodyMedium?.copyWith(
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-          );
-        }
-
-        final track = tracks[index - 1];
-        final isLast = index == tracks.length;
-        return Column(
-          children: [
-            _TrackRow(
-              track: track,
-              isActive: controller.currentTrack?.id == track.id,
-              onTap: () => controller.selectTrack(
-                track,
-                openPlayer: true,
-                queue: tracks,
-              ),
-              onMenu: () => onMenu(track, playlistContext: playlistContext),
-            ),
-            if (!isLast)
-              Divider(
-                height: 1,
-                indent: 72,
-                color: scheme.outlineVariant.withValues(alpha: 0.35),
-              ),
-          ],
-        );
-      }, childCount: tracks.isEmpty ? 2 : tracks.length + 1),
-    );
-  }
-}
-
-// ── Tracks sliver ─────────────────────────────────────────────────────────────
-
 class _TracksSilver extends StatelessWidget {
   const _TracksSilver({
     required this.controller,
     required this.sortedTracks,
-    required this.sortedHighlights,
-    required this.onMenu,
     this.sortButton,
   });
 
   final MonolithController controller;
   final List<Track> sortedTracks;
-  final List<Track> sortedHighlights;
-  final Future<void> Function(Track) onMenu;
   final Widget? sortButton;
 
   @override
@@ -1138,15 +739,13 @@ class _TracksSilver extends StatelessWidget {
           final isLast = index == sortedTracks.length;
           return Column(
             children: [
-              _TrackRow(
+              TrackRow(
                 track: track,
-                isActive: controller.currentTrack?.id == track.id,
                 onTap: () => controller.selectTrack(
                   track,
                   openPlayer: true,
                   queue: sortedTracks,
                 ),
-                onMenu: () => onMenu(track),
               ),
               if (!isLast)
                 Divider(
@@ -1162,90 +761,6 @@ class _TracksSilver extends StatelessWidget {
     );
   }
 }
-
-class _TrackRow extends StatelessWidget {
-  const _TrackRow({
-    required this.track,
-    required this.isActive,
-    required this.onTap,
-    required this.onMenu,
-  });
-
-  final Track track;
-  final bool isActive;
-  final VoidCallback onTap;
-  final VoidCallback onMenu;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final textTheme = Theme.of(context).textTheme;
-
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          vertical: AppSpacing.sm + AppSpacing.xs,
-        ),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 52,
-              height: 52,
-              child: TrackArtwork(
-                track: track,
-                borderRadius: AppRadii.all(AppRadii.sm),
-              ),
-            ),
-            const SizedBox(width: AppSpacing.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    track.title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodyLarge?.copyWith(
-                      fontWeight: isActive ? AppType.title : AppType.body,
-                      color: isActive ? scheme.primary : null,
-                    ),
-                  ),
-                  Text(
-                    '${track.artist} • ${track.album}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: textTheme.bodySmall?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              track.duration > Duration.zero
-                  ? '${track.duration.inMinutes}:${track.duration.inSeconds.remainder(60).toString().padLeft(2, '0')}'
-                  : '—',
-              style: textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-                fontFeatures: const [FontFeature.tabularFigures()],
-              ),
-            ),
-            IconButton(
-              tooltip: 'More actions',
-              onPressed: onMenu,
-              icon: PhosphorIcon(AppIcons.more, size: 20),
-              color: scheme.onSurfaceVariant,
-              padding: const EdgeInsets.all(AppSpacing.sm),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ── Album card ───────────────────────────────────────────────────────────────
 
 class _AlbumCard extends StatelessWidget {
   const _AlbumCard({required this.track, required this.onTap});
@@ -1273,7 +788,7 @@ class _AlbumCard extends StatelessWidget {
           ),
           const SizedBox(height: AppSpacing.sm),
           Text(
-            track.title,
+            track.album,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.labelLarge,
@@ -1311,6 +826,11 @@ class _ArtistSliver extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
+    final byArtist = <String, List<Track>>{};
+    for (final t in controller.tracks) {
+      (byArtist[t.artist.toLowerCase()] ??= []).add(t);
+    }
+
     return SliverList(
       delegate: SliverChildBuilderDelegate((context, index) {
         if (index == 0) {
@@ -1320,9 +840,8 @@ class _ArtistSliver extends StatelessWidget {
           );
         }
         final artist = sortedArtists[index - 1];
-        final trackCount = controller.tracks
-            .where((t) => t.artist == artist)
-            .length;
+        final artistTracks = byArtist[artist.toLowerCase()] ?? const <Track>[];
+        final trackCount = artistTracks.length;
         final isLast = index == sortedArtists.length;
 
         return Column(
@@ -1333,18 +852,13 @@ class _ArtistSliver extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
                 child: Row(
                   children: [
-                    CircleAvatar(
-                      radius: 24,
-                      backgroundColor: scheme.primaryContainer,
-                      child: Text(
-                        artist.isNotEmpty
-                            ? artist.substring(0, 1).toUpperCase()
-                            : '?',
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              color: scheme.onPrimaryContainer,
-                              fontWeight: AppType.label,
-                            ),
+                    SizedBox(
+                      width: 48,
+                      child: CollectionCover(
+                        tracks: artistTracks,
+                        icon: AppIcons.person,
+                        collage: false,
+                        radius: AppRadii.pill,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -1358,7 +872,7 @@ class _ArtistSliver extends StatelessWidget {
                                 ?.copyWith(fontWeight: AppType.body),
                           ),
                           Text(
-                            '$trackCount track${trackCount == 1 ? '' : 's'}',
+                            songCount(trackCount),
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(color: scheme.onSurfaceVariant),
                           ),
@@ -1449,7 +963,6 @@ class _PlaylistSliver extends StatelessWidget {
   const _PlaylistSliver({
     required this.controller,
     required this.sortedPlaylists,
-    required this.smartPlaylists,
     required this.onDrillIn,
     required this.onCreatePlaylist,
     this.sortButton,
@@ -1457,8 +970,7 @@ class _PlaylistSliver extends StatelessWidget {
 
   final MonolithController controller;
   final List<String> sortedPlaylists;
-  final Map<String, int> smartPlaylists; // name -> track count
-  final ValueChanged<String> onDrillIn;
+  final void Function(CollectionKind kind, String name) onDrillIn;
   final VoidCallback onCreatePlaylist;
   final Widget? sortButton;
 
@@ -1485,7 +997,7 @@ class _PlaylistSliver extends StatelessWidget {
                       horizontal: AppSpacing.md,
                       vertical: AppSpacing.xs,
                     ),
-                    minimumSize: const Size(0, 32),
+                    minimumSize: const Size(0, 48),
                     textStyle: Theme.of(context).textTheme.labelMedium,
                   ),
                 ),
@@ -1495,11 +1007,6 @@ class _PlaylistSliver extends StatelessWidget {
         }
         // index 1: pinned Smart playlists group
         if (index == 1) {
-          final icons = <String, PhosphorIconData>{
-            'Recently added': PhosphorIcons.clock(),
-            'Most played': PhosphorIcons.chartBar(),
-            'Never played': PhosphorIcons.sparkle(),
-          };
           return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.lg),
             child: Column(
@@ -1516,9 +1023,9 @@ class _PlaylistSliver extends StatelessWidget {
                     ),
                   ),
                 ),
-                for (final entry in smartPlaylists.entries)
+                for (final mix in SmartMix.values)
                   InkWell(
-                    onTap: () => onDrillIn(entry.key),
+                    onTap: () => onDrillIn(CollectionKind.smart, mix.title),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
                         vertical: AppSpacing.sm,
@@ -1534,7 +1041,7 @@ class _PlaylistSliver extends StatelessWidget {
                             ),
                             child: Center(
                               child: PhosphorIcon(
-                                icons[entry.key] ?? AppIcons.queue,
+                                mix.icon,
                                 size: 20,
                                 color: scheme.onPrimaryContainer,
                               ),
@@ -1546,14 +1053,12 @@ class _PlaylistSliver extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  entry.key,
+                                  mix.title,
                                   style: Theme.of(context).textTheme.bodyLarge
                                       ?.copyWith(fontWeight: AppType.body),
                                 ),
                                 Text(
-                                  entry.value == 1
-                                      ? '1 track'
-                                      : '${entry.value} tracks',
+                                  songCount(mix.tracks(controller).length),
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
                                         color: scheme.onSurfaceVariant,
@@ -1596,7 +1101,7 @@ class _PlaylistSliver extends StatelessWidget {
         return Column(
           children: [
             InkWell(
-              onTap: () => onDrillIn(name),
+              onTap: () => onDrillIn(CollectionKind.playlist, name),
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: AppSpacing.md),
                 child: Row(
@@ -1631,9 +1136,7 @@ class _PlaylistSliver extends StatelessWidget {
                                 ?.copyWith(fontWeight: AppType.body),
                           ),
                           Text(
-                            tracks.isEmpty
-                                ? 'Empty'
-                                : '${tracks.length} track${tracks.length == 1 ? '' : 's'}',
+                            tracks.isEmpty ? 'Empty' : songCount(tracks.length),
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(color: scheme.onSurfaceVariant),
                           ),

@@ -14,6 +14,7 @@ import '../../../core/widgets/glass_panel.dart';
 import '../../../core/widgets/pressable.dart';
 import '../../../core/widgets/track_artwork.dart';
 import '../../downloads/presentation/downloads_page.dart';
+import '../../library/presentation/collection_page.dart';
 import '../../library/presentation/library_page.dart';
 import '../../player/presentation/player_page.dart';
 import '../../search/presentation/search_page.dart';
@@ -115,7 +116,9 @@ class _MusicShellState extends State<MusicShell>
         // stays painted beneath during open/close — no black flash.
         opaque: false,
         transitionDuration: duration,
-        reverseTransitionDuration: duration,
+        reverseTransitionDuration: duration == Duration.zero
+            ? duration
+            : AppMotion.durMedium,
         pageBuilder: (_, _, _) => PopScope(
           canPop: true,
           onPopInvokedWithResult: (didPop, _) {
@@ -180,6 +183,7 @@ class _MusicShellState extends State<MusicShell>
     if (tabIndex != _lastSyncedTabIndex) {
       _lastSyncedTabIndex = tabIndex;
       WidgetsBinding.instance.addPostFrameCallback((_) {
+        shellNavigatorKey.currentState?.popUntil((r) => r.isFirst);
         final pc = _pageController;
         if (!mounted || pc == null || !pc.hasClients) return;
         if (pc.page?.round() == tabIndex) return;
@@ -200,8 +204,6 @@ class _MusicShellState extends State<MusicShell>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final currentPage = _buildPage(controller);
-
         return PopScope(
           canPop: !controller.isPlayerOpen,
           onPopInvokedWithResult: (didPop, result) {
@@ -213,7 +215,20 @@ class _MusicShellState extends State<MusicShell>
             body: Stack(
               children: [
                 const Positioned.fill(child: Atmosphere()),
-                currentPage,
+                // Tabs are the root of an inner navigator, so artist, album
+                // and playlist pages open under the mini player and tab bar.
+                NavigatorPopHandler(
+                  onPopWithResult: (_) => closeCollection(context),
+                  child: Navigator(
+                    key: shellNavigatorKey,
+                    onGenerateRoute: (settings) => PageRouteBuilder<void>(
+                      settings: settings,
+                      pageBuilder: (context, _, _) =>
+                          _buildPage(AppScope.watch(context)),
+                      transitionsBuilder: collectionTransition,
+                    ),
+                  ),
+                ),
                 // Mini player — above page content, below the player route.
                 // Stays mounted while the player is open: it is the Hero
                 // flight endpoint for the artwork morph in both directions.
@@ -308,17 +323,17 @@ class _MusicShellState extends State<MusicShell>
                   ),
               ],
             ),
-            bottomNavigationBar: controller.isPlayerOpen
-                ? null
-                : _BottomNav(
-                    controller: controller,
-                    onSwipeUp: () {
-                      if (_isMiniPlayerDismissed) {
-                        controller.hapticLight();
-                        setState(() => _isMiniPlayerDismissed = false);
-                      }
-                    },
-                  ),
+            // Stays put under the player: hiding it made the mini player drop
+            // just as the artwork took off.
+            bottomNavigationBar: _BottomNav(
+              controller: controller,
+              onSwipeUp: () {
+                if (_isMiniPlayerDismissed) {
+                  controller.hapticLight();
+                  setState(() => _isMiniPlayerDismissed = false);
+                }
+              },
+            ),
           ),
         );
       },
@@ -439,6 +454,9 @@ class _BottomNav extends StatelessWidget {
                     isSelected: AppTab.values.indexOf(tab) == selected,
                     onTap: () {
                       controller.hapticSelection();
+                      shellNavigatorKey.currentState?.popUntil(
+                        (r) => r.isFirst,
+                      );
                       controller.selectTab(tab);
                     },
                   ),

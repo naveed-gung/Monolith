@@ -32,9 +32,13 @@ class LyricsSheet extends StatelessWidget {
       maxChildSize: 0.95,
       builder: (context, scrollController) {
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screenInset),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.screenInset,
+          ),
           child: FutureBuilder<List<LyricLine>?>(
-            future: path == null ? Future.value(null) : service.loadForAudio(path),
+            future: path == null
+                ? Future.value(null)
+                : service.loadForAudio(path),
             builder: (context, snapshot) {
               if (snapshot.connectionState == ConnectionState.waiting) {
                 return const Center(
@@ -99,15 +103,17 @@ class LyricsSheet extends StatelessWidget {
                             children: [
                               for (var i = 0; i < lines.length; i++)
                                 Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 7),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 7,
+                                  ),
                                   child: Text(
                                     lines[i].text.isEmpty ? ' ' : lines[i].text,
                                     style: textTheme.titleMedium?.copyWith(
                                       color: i == activeIndex
                                           ? scheme.primary
-                                          : scheme.onSurfaceVariant
-                                              .withValues(alpha: 0.6),
+                                          : scheme.onSurfaceVariant.withValues(
+                                              alpha: 0.6,
+                                            ),
                                       fontWeight: i == activeIndex
                                           ? AppType.title
                                           : AppType.body,

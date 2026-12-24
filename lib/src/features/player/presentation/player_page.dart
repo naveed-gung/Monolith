@@ -12,6 +12,9 @@ import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/pressable.dart';
 import '../../../core/widgets/track_artwork.dart';
 import 'lyrics_sheet.dart';
+import '../../library/presentation/collection_page.dart';
+import '../../library/presentation/track_actions.dart';
+import 'queue_sheet.dart';
 
 class PlayerPage extends StatelessWidget {
   const PlayerPage({
@@ -294,15 +297,32 @@ class _TrackInfo extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: AppSpacing.xs),
-                  Text(
-                    track.artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  _TrackLink(
+                    label: track.artist,
+                    hint: 'Open artist',
                     style: textTheme.titleMedium?.copyWith(
                       color: scheme.primary,
                       fontWeight: AppType.body,
                     ),
+                    onTap: () => openCollection(
+                      context,
+                      CollectionKind.artist,
+                      track.artist,
+                    ),
                   ),
+                  if (track.album.isNotEmpty)
+                    _TrackLink(
+                      label: track.album,
+                      hint: 'Open album',
+                      style: textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                      onTap: () => openCollection(
+                        context,
+                        CollectionKind.album,
+                        track.album,
+                      ),
+                    ),
                 ],
               ),
             ),
@@ -310,6 +330,17 @@ class _TrackInfo extends StatelessWidget {
             Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    FavoriteButton(track: track),
+                    IconButton(
+                      tooltip: 'More actions',
+                      icon: PhosphorIcon(AppIcons.more),
+                      onPressed: () => showTrackMenu(context, track),
+                    ),
+                  ],
+                ),
                 _SourceBadge(source: track.source),
                 if (track.canPlay) ...[
                   const SizedBox(height: AppSpacing.sm),
@@ -753,6 +784,44 @@ class PlayPauseGlyph extends StatelessWidget {
 
 // ── Up Next ────────────────────────────────────────────────────────────────
 
+/// Artist or album name that opens its page.
+class _TrackLink extends StatelessWidget {
+  const _TrackLink({
+    required this.label,
+    required this.hint,
+    required this.style,
+    required this.onTap,
+  });
+  final String label;
+  final String hint;
+  final TextStyle? style;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    hint: hint,
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: AppRadii.all(AppRadii.sm),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 48),
+        child: Align(
+          alignment: Alignment.centerLeft,
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: style,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
 class _UpNextSection extends StatelessWidget {
   const _UpNextSection({required this.controller});
   final MonolithController controller;
@@ -775,6 +844,12 @@ class _UpNextSection extends StatelessWidget {
                   letterSpacing: AppType.trackSnug,
                 ),
               ),
+            ),
+            TextButton.icon(
+              key: const Key('player-queue'),
+              onPressed: () => showQueueSheet(context),
+              icon: PhosphorIcon(AppIcons.queue, size: 18),
+              label: const Text('Queue'),
             ),
           ],
         ),

@@ -180,6 +180,7 @@ class AppMotion {
 
   // Durations
   static const Duration durFast = Duration(milliseconds: 180); // taps, toggles
+  static const Duration durPageBack = Duration(milliseconds: 240); // page back
   static const Duration durMedium = Duration(milliseconds: 320); // screen swaps
   static const Duration durSlow = Duration(milliseconds: 460); // player sheet
 

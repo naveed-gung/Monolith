@@ -409,16 +409,13 @@ class _BottomNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final brightness = Theme.of(context).brightness;
     final selected = AppTab.values.indexOf(controller.currentTab);
-    final reduceEffects = controller.reduceVisualEffects;
 
     final bar = DecoratedBox(
       decoration: BoxDecoration(
-        color: (brightness == Brightness.dark ? Colors.black : Colors.white)
-            // Flat fill needs more opacity to hide the content scrolling under
-            // it once the blur is gone.
-            .withValues(alpha: reduceEffects ? 0.95 : 0.82),
+        // Same surface as the mini player, and nearly opaque: nothing blurs
+        // the content scrolling underneath.
+        color: scheme.surfaceContainerLow.withValues(alpha: 0.97),
         border: Border(
           top: BorderSide(
             color: scheme.outlineVariant.withValues(alpha: 0.4),
@@ -582,6 +579,7 @@ class _MiniPlayer extends StatelessWidget {
       borderRadius: AppRadii.all(AppRadii.md),
       padding: EdgeInsets.zero,
       reduceEffects: controller.reduceVisualEffects,
+      tint: track.colors.first,
       child: Material(
         color: Colors.transparent,
         child: ClipRRect(
@@ -1064,6 +1062,25 @@ class _PlayerOverlayState extends State<_PlayerOverlay>
     return false;
   }
 
+  /// Artwork colour fading out behind the player, strongest beside the cover
+  /// and gone before the text and controls.
+  Gradient? _ambientGradient(ColorScheme scheme) {
+    final track = widget.controller.currentTrack;
+    if (!widget.controller.immersiveCanvas || track == null) return null;
+    return LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      stops: const [0, 0.65],
+      colors: [
+        Color.alphaBlend(
+          track.colors.first.withValues(alpha: 0.28),
+          scheme.surface,
+        ),
+        scheme.surface,
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -1073,67 +1090,61 @@ class _PlayerOverlayState extends State<_PlayerOverlay>
         offset: Offset(0, _dragOffset),
         child: Material(
           key: const Key('player-overlay-sheet'),
-          color:
-              widget.controller.immersiveCanvas &&
-                  widget.controller.currentTrack != null
-              ? Color.alphaBlend(
-                  widget.controller.currentTrack!.colors.first.withValues(
-                    alpha: 0.035,
-                  ),
-                  scheme.surface,
-                )
-              : scheme.surface,
-          child: SafeArea(
-            child: Column(
-              children: [
-                // Drag handle — follows your finger, then settles or closes.
-                Semantics(
-                  button: true,
-                  label: 'Close player',
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.translucent,
-                    onTap: () => _close(0),
-                    onVerticalDragStart: _handleDragStart,
-                    onVerticalDragUpdate: _handleDragUpdate,
-                    onVerticalDragEnd: _handleDragEnd,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.screenInset,
-                        AppSpacing.lg,
-                        AppSpacing.screenInset,
-                        AppSpacing.md,
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: 40,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            color: scheme.outlineVariant,
-                            borderRadius: AppRadii.all(AppRadii.pill),
+          color: scheme.surface,
+          child: DecoratedBox(
+            decoration: BoxDecoration(gradient: _ambientGradient(scheme)),
+            child: SafeArea(
+              child: Column(
+                children: [
+                  // Drag handle — follows your finger, then settles or closes.
+                  Semantics(
+                    button: true,
+                    label: 'Close player',
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.translucent,
+                      onTap: () => _close(0),
+                      onVerticalDragStart: _handleDragStart,
+                      onVerticalDragUpdate: _handleDragUpdate,
+                      onVerticalDragEnd: _handleDragEnd,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.screenInset,
+                          AppSpacing.lg,
+                          AppSpacing.screenInset,
+                          AppSpacing.md,
+                        ),
+                        child: Center(
+                          child: Container(
+                            width: 40,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: scheme.outlineVariant,
+                              borderRadius: AppRadii.all(AppRadii.pill),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                // Player content
-                Expanded(
-                  child: NotificationListener<ScrollNotification>(
-                    onNotification: _onContentScroll,
-                    child: PlayerPage(
-                      key: const Key('player-deck'),
-                      animation: widget.animation,
-                      artworkAnimation: widget.artworkAnimation,
-                      padding: const EdgeInsets.fromLTRB(
-                        AppSpacing.screenInset,
-                        AppSpacing.sm,
-                        AppSpacing.screenInset,
-                        AppSpacing.xl,
+                  // Player content
+                  Expanded(
+                    child: NotificationListener<ScrollNotification>(
+                      onNotification: _onContentScroll,
+                      child: PlayerPage(
+                        key: const Key('player-deck'),
+                        animation: widget.animation,
+                        artworkAnimation: widget.artworkAnimation,
+                        padding: const EdgeInsets.fromLTRB(
+                          AppSpacing.screenInset,
+                          AppSpacing.sm,
+                          AppSpacing.screenInset,
+                          AppSpacing.xl,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

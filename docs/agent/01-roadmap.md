@@ -3,7 +3,7 @@ touched anything related, bump last-verified, and append to SESSIONS.md.
 Rules: docs/agent/PROTOCOL.md -->
 ---
 doc: 01-roadmap
-last-verified: 2026-12-21
+last-verified: 2026-12-24
 verified-by: claude-code
 ---
 
@@ -16,6 +16,8 @@ task below came from reading the code or running the tooling — no filler.
 
 | ID | Title | Priority | Effort | Status | Last touched |
 |----|-------|----------|--------|--------|--------------|
+| TASK-26 | Some YouTube songs return 403 to every non-YouTube client (per-video attestation) | P1 | L | BLOCKED | 2026-12-24 |
+| TASK-27 | v1.6.0 UI pass: Downloads search/failures, first-run Library, artwork-tinted player, themed nav bar | P1 | M | DONE | 2026-12-24 |
 | TASK-20 | Wi-Fi discovery hardening: real prefix, paced sweep, VPN warning, Connect by IP | P1 | M | IN-PROGRESS | 2026-12-21 |
 | TASK-21 | Android 17 `ACCESS_LOCAL_NETWORK` runtime permission before targetSdk 37 | P2 | S | TODO | 2026-12-21 |
 | TASK-22 | `test/nearby_test.dart` loopback tests collide with a running desktop Monolith on UDP 45881 | P3 | S | TODO | 2026-12-21 |
@@ -437,3 +439,21 @@ custom shuffle/repeat buttons to it through the supported media APIs (documented
 CHANGELOG `Unreleased — 2026-09-19` section). In-app controls remain the supported path.
 
 **Dropped**: platform limitation, not a defect. Re-open only if Apple exposes the control.
+
+### TASK-26 Some YouTube songs return 403 to every non-YouTube client
+Priority: P1 · Effort: L · Depends: YouTube / `youtube_explode_dart` · Files: `lib/src/core/services/media_downloader.dart`, `lib/src/app/state/app_controller.dart`
+
+**Finding (2026-12-24)**: for blocked videos the stream serves about the first 1 MiB, then
+returns 403 for every InnerTube client and request style tried; no HLS alternative exists.
+Unblocked videos download fully with the same code. The gate is per video.
+**Decision**: Monolith does not forge attestation (PO) tokens. It fails fast with
+`youtubeRefusalMessage` and offers Import from Files.
+**Unblock**: only a supported YouTube route or an upstream change. Re-test after each
+`youtube_explode_dart` upgrade.
+**Verification**: `flutter test test/youtube_refusal_test.dart`.
+
+### TASK-27 v1.6.0 UI pass
+Priority: P1 · Effort: M · Depends: — · Files: `downloads_page.dart`, `library_page.dart`, `search_page.dart`, `music_shell.dart`, `glass_panel.dart`, `track_artwork.dart`
+
+**Scope**: listed in `CHANGELOG.md` 1.6.0. `downloads-search-field` exists only when there
+are downloaded tracks; Library tabs exist only with tracks, playlists or a running load.

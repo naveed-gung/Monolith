@@ -2,6 +2,14 @@
 
 All notable changes to Monolith are documented here.
 
+## [1.6.0] — 2026-12-24
+
+- YouTube downloads that YouTube blocks now fail with the real reason and an **Import from Files** action. Some songs, mostly official music videos, return HTTP 403 to every client outside YouTube's own app; Monolith cannot download those. Songs YouTube does not block download as before.
+- A 403 on YouTube's video-only stream no longer stops an audio download that would have worked, and timeouts, sign-in checks and player changes each get their own message.
+- Downloads page: full-width search with a clear button once there is something to search, failed downloads show why in Recent activity, larger touch targets, and an import button when the list is empty.
+- Library: a first run shows one clear import action instead of empty tabs. Page edges line up and durations no longer shift.
+- Player and mini player take a soft tint from the current song's artwork colors, songs without artwork get a gradient cover, and the bottom bar follows the theme surface in light and dark.
+
 ## [1.5.4] — 2026-12-21
 
 - **iOS builds are discontinued. Monolith ships for Android only from this release on.** No IPA is attached; the iOS CI workflow is turned off.

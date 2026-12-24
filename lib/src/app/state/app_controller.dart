@@ -2427,14 +2427,13 @@ class MonolithController extends ChangeNotifier {
   }
 
   String _normalizeFatalDownloadMessage(String message) {
+    final refusal = youtubeRefusalMessage(message);
+    if (refusal != null) return refusal;
+
     final lower = message.toLowerCase();
-    if (lower.contains('403') ||
-        lower.contains('forbidden') ||
-        lower.contains('challenge request') ||
-        lower.contains('sign in to confirm you') ||
-        lower.contains('unable to get player script') ||
+    if (lower.contains('unable to get player script') ||
         lower.contains('error solving')) {
-      return 'YouTube refused this download (HTTP 403). Try again later or import the audio from Files.';
+      return 'YouTube changed how this song is served. Update Monolith or import the audio from Files.';
     }
 
     if (lower.contains('preprocessing: conversion failed') ||

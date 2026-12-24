@@ -10,6 +10,7 @@ class GlassPanel extends StatelessWidget {
     this.opacity = 0.72,
     this.padding,
     this.reduceEffects = false,
+    this.tint,
   });
 
   final Widget child;
@@ -22,6 +23,9 @@ class GlassPanel extends StatelessWidget {
   /// so callers on a hot path pass the controller's `reduceVisualEffects` here.
   final bool reduceEffects;
 
+  /// Washes the panel with a hint of colour, e.g. from the current artwork.
+  final Color? tint;
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
@@ -31,7 +35,12 @@ class GlassPanel extends StatelessWidget {
       decoration: BoxDecoration(
         // A flat fill needs more opacity to read as a panel without the blur
         // doing the visual lifting behind it.
-        color: scheme.surfaceContainerLow,
+        color: tint == null
+            ? scheme.surfaceContainerLow
+            : Color.alphaBlend(
+                tint!.withValues(alpha: 0.16),
+                scheme.surfaceContainerLow,
+              ),
         borderRadius: radius,
         border: Border.all(
           color: scheme.outlineVariant.withValues(alpha: 0.45),

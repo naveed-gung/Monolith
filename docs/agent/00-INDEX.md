@@ -3,7 +3,7 @@ touched, bump last-verified, and append a line to SESSIONS.md.
 Rules: docs/agent/PROTOCOL.md -->
 ---
 doc: 00-INDEX
-last-verified: 2026-11-22
+last-verified: 2026-12-24
 verified-by: claude-code
 ---
 
@@ -11,8 +11,8 @@ verified-by: claude-code
 
 Agent-maintained knowledge base. Read this file first, every session.
 
-Monolith is an offline-first Flutter music player (Android + iOS) with built-in
-downloads. Current source version: `1.5.0+16` (`pubspec.yaml`, verified 2026-11-10).
+Monolith is an offline-first Flutter music player (Android only since 1.5.4) with built-in
+downloads. Current source version: `1.6.0+21` (`pubspec.yaml`, verified 2026-12-24).
 
 ## Doc map
 
@@ -33,15 +33,12 @@ Human-facing docs (authoritative, not agent-maintained): `docs/architecture.md`,
 - Single state holder: `MonolithController extends ChangeNotifier`
   (`lib/src/app/state/app_controller.dart`, ~1700 lines), reached through
   `AppScope.read/watch`. No Riverpod.
-- CI builds BOTH platforms — `.github/workflows/ios.yml` (`macos-15`, unsigned
-  `monolith.ipa`) and `.github/workflows/android.yml` (`ubuntu-latest`, `monolith.apk`).
-  Both trigger on pushes to `main`, on `v*` tags and on `workflow_dispatch`; since
-  2026-09-20 they publish to a GitHub Release **only for a tag** (TASK-06), and a tag
-  that disagrees with `pubspec.yaml` fails the job. Android CI signing is not stable
-  across runs — TASK-07.
+- CI is off since 1.5.4 (TASK-25). Releases are Android-only and built locally with
+  `flutter build apk --release --no-tree-shake-icons`, signed via the untracked
+  `android/key.properties`; asset name `monolith.apk`.
 - Releasing = bump `pubspec.yaml` + `AppUpdateService.currentVersion` + README banner +
-  the version assertion in `test/songs_tab_and_gestures_test.dart` (TASK-09), close the
-  CHANGELOG section, push `main`, then push the `v*` tag. `docs/ci.md` is the detail.
+  close the CHANGELOG section, push, then push the `v*` tag (a test checks that the two
+  versions agree, TASK-09). `docs/ci.md` is the detail.
 - `flutter analyze` is clean for `lib/` and `test/`; its 17 remaining warnings all come
   from throwaway probes under `artifacts/audit/`, `build/`, `scripts/` (TASK-01).
 - The full `flutter test` suite takes ~15 min on Windows — slow, not hung. Per-file runs
@@ -58,8 +55,8 @@ needs HUMAN-GATE or dependency · `DONE` verified complete · `DROPPED` won't do
 
 1. TASK-18 — Share hub + cover art + reliable discovery (mobile code written, untested;
    desktop side pending).
-2. TASK-07 — Android CI signs each build with a fresh throwaway key, so sideloaded
-   upgrades and the in-app updater cannot install over an existing install.
+2. TASK-26 — some YouTube songs are blocked upstream (403); re-test after each
+   `youtube_explode_dart` upgrade.
 3. TASK-08 — decide what to do about the `v1.4.4` release whose assets were overwritten
    with 1.4.5 binaries (HUMAN-GATE).
 4. TASK-15 — Bluetooth RFCOMM sharing (Android-only); LAN sharing TASK-13 shipped.

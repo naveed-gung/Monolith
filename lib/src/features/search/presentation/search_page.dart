@@ -191,13 +191,20 @@ class _RecentSliver extends StatelessWidget {
         if (index == 0) {
           return Padding(
             padding: const EdgeInsets.only(bottom: AppSpacing.md),
-            child: Text(
-              'Recent',
-              style: textTheme.titleMedium?.copyWith(
-                fontWeight: AppType.title,
-                letterSpacing: AppType.trackSnug,
-              ),
-            ),
+            child: tracks.isEmpty
+                ? Text(
+                    'Songs you add to your library show up here.',
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  )
+                : Text(
+                    'Recent',
+                    style: textTheme.titleMedium?.copyWith(
+                      fontWeight: AppType.title,
+                      letterSpacing: AppType.trackSnug,
+                    ),
+                  ),
           );
         }
         final track = tracks[index - 1];

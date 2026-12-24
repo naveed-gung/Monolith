@@ -92,6 +92,14 @@ class _DownloadsPageState extends State<DownloadsPage>
     return list;
   }
 
+  Future<void> _importFiles(MonolithController controller) async {
+    final message = await controller.importAudioFiles();
+    if (!mounted || message == null) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
@@ -277,62 +285,56 @@ class _DownloadsPageState extends State<DownloadsPage>
               AppSpacing.screenInset,
               AppSpacing.md,
             ),
-            child: Row(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Expanded(
-                  child: Text(
-                    'Downloaded songs',
-                    style: textTheme.titleSmall?.copyWith(
-                      fontWeight: AppType.label,
-                      letterSpacing: AppType.trackSnug,
-                    ),
+                Text(
+                  'Downloaded songs',
+                  style: textTheme.titleSmall?.copyWith(
+                    fontWeight: AppType.label,
+                    letterSpacing: AppType.trackSnug,
                   ),
                 ),
-                SizedBox(
-                  width: 160,
-                  height: 34,
-                  child: TextField(
+                if (controller.downloadedTracks.isNotEmpty) ...[
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
                     key: const Key('downloads-search-field'),
                     controller: _filterC,
                     onChanged: (_) => setState(() {}),
-                    style: textTheme.bodySmall,
+                    textInputAction: TextInputAction.search,
                     decoration: InputDecoration(
-                      hintText: 'Search',
-                      hintStyle: textTheme.bodySmall?.copyWith(
-                        color: scheme.onSurfaceVariant,
+                      hintText: 'Search downloads',
+                      prefixIcon: Center(
+                        widthFactor: 1,
+                        child: PhosphorIcon(
+                          AppIcons.navSearch(false),
+                          size: 18,
+                        ),
                       ),
-                      prefixIcon: PhosphorIcon(
-                        AppIcons.navSearch(false),
-                        size: 14,
-                      ),
-                      contentPadding: const EdgeInsets.symmetric(
-                        vertical: 0,
-                        horizontal: AppSpacing.sm,
-                      ),
-                      isDense: true,
+                      suffixIcon: _filterC.text.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Clear search',
+                              onPressed: () => setState(_filterC.clear),
+                              icon: PhosphorIcon(AppIcons.close, size: 18),
+                            ),
                       filled: true,
                       fillColor: scheme.surfaceContainerLow,
                       border: OutlineInputBorder(
-                        borderSide: BorderSide(
-                          color: scheme.outlineVariant.withValues(alpha: 0.4),
-                          width: 0.5,
-                        ),
-                        borderRadius: AppRadii.all(AppRadii.pill),
+                        borderSide: BorderSide.none,
+                        borderRadius: AppRadii.all(AppRadii.md),
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderSide: BorderSide(
-                          color: scheme.outlineVariant.withValues(alpha: 0.4),
-                          width: 0.5,
-                        ),
-                        borderRadius: AppRadii.all(AppRadii.pill),
+                        borderSide: BorderSide.none,
+                        borderRadius: AppRadii.all(AppRadii.md),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderSide: BorderSide(color: scheme.primary),
-                        borderRadius: AppRadii.all(AppRadii.pill),
+                        borderRadius: AppRadii.all(AppRadii.md),
                       ),
                     ),
                   ),
-                ),
+                ],
               ],
             ),
           ),
@@ -371,6 +373,14 @@ class _DownloadsPageState extends State<DownloadsPage>
                     ),
                     textAlign: TextAlign.center,
                   ),
+                  if (controller.downloadedTracks.isEmpty) ...[
+                    const SizedBox(height: AppSpacing.lg),
+                    OutlinedButton.icon(
+                      onPressed: () => _importFiles(controller),
+                      icon: PhosphorIcon(AppIcons.fileAudio, size: 18),
+                      label: const Text('Import from Files'),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -451,6 +461,9 @@ class _DownloadsPageState extends State<DownloadsPage>
                       : null,
                   onDismiss: () =>
                       controller.dismissDownloadTask(task.processId),
+                  onImport: task.status == DownloadTaskStatus.failed
+                      ? () => _importFiles(controller)
+                      : null,
                 );
               }, childCount: recentTasks.length),
             ),
@@ -684,12 +697,12 @@ class _AdderCard extends StatelessWidget {
                       ? onInspect
                       : null,
                   icon: inspecting
-                      ? const SizedBox(
+                      ? SizedBox(
                           width: 16,
                           height: 16,
                           child: CircularProgressIndicator(
                             strokeWidth: 2,
-                            color: Colors.white,
+                            color: scheme.onPrimary,
                           ),
                         )
                       : PhosphorIcon(AppIcons.inspect, size: 18),
@@ -723,12 +736,12 @@ class _AdderCard extends StatelessWidget {
                           ? onDownload
                           : null,
                       icon: submitting
-                          ? const SizedBox(
+                          ? SizedBox(
                               width: 16,
                               height: 16,
                               child: CircularProgressIndicator(
                                 strokeWidth: 2,
-                                color: Colors.white,
+                                color: scheme.onPrimary,
                               ),
                             )
                           : PhosphorIcon(AppIcons.downloadFill, size: 18),
@@ -1062,30 +1075,34 @@ class _StatusDot extends StatelessWidget {
 // ── Recent task row ─────────────────────────────────────────────────────────
 
 class _RecentTaskRow extends StatelessWidget {
-  const _RecentTaskRow({required this.task, this.onRetry, this.onDismiss});
+  const _RecentTaskRow({
+    required this.task,
+    this.onRetry,
+    this.onDismiss,
+    this.onImport,
+  });
   final DownloadTaskInfo task;
   final VoidCallback? onRetry;
   final VoidCallback? onDismiss;
+  final VoidCallback? onImport;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final isOk = task.status == DownloadTaskStatus.completed;
+    final reason = task.errorMessage?.trim() ?? '';
+    final failure =
+        task.status == DownloadTaskStatus.failed && reason.isNotEmpty
+        ? reason
+        : null;
 
     return Dismissible(
       key: ValueKey('recent-task-${task.processId}'),
       direction: DismissDirection.horizontal,
       onDismissed: (_) => onDismiss?.call(),
-      background: Container(
-        alignment: Alignment.centerRight,
-        padding: const EdgeInsets.only(right: AppSpacing.md),
-        decoration: BoxDecoration(
-          color: scheme.errorContainer,
-          borderRadius: AppRadii.all(AppRadii.sm),
-        ),
-        child: PhosphorIcon(AppIcons.close, color: scheme.onErrorContainer),
-      ),
+      background: _dismissBackground(scheme, Alignment.centerLeft),
+      secondaryBackground: _dismissBackground(scheme, Alignment.centerRight),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm + 2),
         child: Row(
@@ -1125,11 +1142,18 @@ class _RecentTaskRow extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    task.statusLabel,
+                    failure ?? task.statusLabel,
                     style: textTheme.bodySmall?.copyWith(
                       color: scheme.onSurfaceVariant,
                     ),
                   ),
+                  if (failure != null && onImport != null)
+                    TextButton.icon(
+                      onPressed: onImport,
+                      style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                      icon: PhosphorIcon(AppIcons.fileAudio, size: 18),
+                      label: const Text('Import from Files'),
+                    ),
                 ],
               ),
             ),
@@ -1154,6 +1178,17 @@ class _RecentTaskRow extends StatelessWidget {
       ),
     );
   }
+
+  Widget _dismissBackground(ColorScheme scheme, Alignment alignment) =>
+      Container(
+        alignment: alignment,
+        padding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
+        decoration: BoxDecoration(
+          color: scheme.errorContainer,
+          borderRadius: AppRadii.all(AppRadii.sm),
+        ),
+        child: PhosphorIcon(AppIcons.close, color: scheme.onErrorContainer),
+      );
 }
 
 // ── Offline track row ───────────────────────────────────────────────────────
@@ -1209,28 +1244,28 @@ class _OfflineTrackRow extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(width: AppSpacing.sm),
-            Container(
-              padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.sm,
-                vertical: 3,
-              ),
-              decoration: BoxDecoration(
-                color: isImported
-                    ? scheme.secondaryContainer
-                    : scheme.primaryContainer,
-                borderRadius: AppRadii.all(AppRadii.pill),
-              ),
-              child: Text(
-                isImported ? 'Imported' : 'Downloaded',
-                style: textTheme.labelSmall?.copyWith(
-                  color: isImported
-                      ? scheme.onSecondaryContainer
-                      : scheme.onPrimaryContainer,
-                  fontWeight: AppType.label,
+            // Everything here is downloaded; only the exception needs a label.
+            if (isImported)
+              Padding(
+                padding: const EdgeInsets.only(left: AppSpacing.sm),
+                child: Text(
+                  'Imported',
+                  style: textTheme.labelSmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
               ),
-            ),
+            if (track.duration > Duration.zero)
+              Padding(
+                padding: const EdgeInsets.only(left: AppSpacing.md),
+                child: Text(
+                  '${track.duration.inMinutes}:${track.duration.inSeconds.remainder(60).toString().padLeft(2, '0')}',
+                  style: textTheme.bodySmall?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
           ],
         ),
       ),
@@ -1256,8 +1291,6 @@ class _SmallAction extends StatelessWidget {
       onPressed: onPressed,
       icon: PhosphorIcon(icon, size: 18),
       tooltip: tooltip,
-      padding: const EdgeInsets.all(AppSpacing.xs),
-      visualDensity: VisualDensity.compact,
     );
   }
 }

@@ -66,13 +66,35 @@ class TrackArtwork extends StatelessWidget {
   }
 
   Widget _fallbackArtwork() {
-    return ColoredBox(
-      color: track.colors.first.withValues(alpha: 0.16),
-      child: Center(
-        child: Icon(
-          Icons.music_note_rounded,
-          color: track.colors.first,
-          size: 32,
+    final start = track.colors.first;
+    final end = Color.lerp(
+      track.colors.last,
+      AppSurfaces.dark.canvas,
+      track.colors.length > 1 ? 0.25 : 0.45,
+    )!;
+    final ink =
+        ThemeData.estimateBrightnessForColor(Color.lerp(start, end, 0.5)!) ==
+            Brightness.dark
+        ? AppSurfaces.dark.textPrimary
+        : AppSurfaces.light.textPrimary;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [start, end],
+        ),
+      ),
+      // Scales with the tile, so the glyph reads the same in a row and full
+      // screen.
+      child: FractionallySizedBox(
+        widthFactor: 0.42,
+        heightFactor: 0.42,
+        child: FittedBox(
+          child: Icon(
+            Icons.music_note_rounded,
+            color: ink.withValues(alpha: 0.85),
+          ),
         ),
       ),
     );

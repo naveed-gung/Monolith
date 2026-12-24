@@ -5,6 +5,7 @@ import '../../../app/state/app_controller.dart';
 import '../../../app/state/app_scope.dart';
 import '../../../app/theme/design_tokens.dart';
 import '../../../core/models/music_models.dart';
+import '../../../core/widgets/pressable.dart';
 import '../../../core/widgets/app_icons.dart';
 import '../../../core/widgets/section_header.dart';
 import '../../../core/widgets/track_artwork.dart';
@@ -472,6 +473,12 @@ class _LibraryPageState extends State<LibraryPage> {
 
     final categories = LibraryCategory.values;
 
+    // A first run shows one clear action instead of tabs over empty lists.
+    final hasContent =
+        controller.tracks.isNotEmpty ||
+        controller.isLibraryLoading ||
+        controller.playlistNames.isNotEmpty;
+
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragEnd: (details) {
@@ -505,7 +512,12 @@ class _LibraryPageState extends State<LibraryPage> {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(24, 20, 16, 24),
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screenInset,
+                20,
+                AppSpacing.sm,
+                24,
+              ),
               child: Row(
                 children: [
                   Expanded(
@@ -750,8 +762,8 @@ class _LibraryPageState extends State<LibraryPage> {
             SliverToBoxAdapter(
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 32,
+                  horizontal: AppSpacing.screenInset,
+                  vertical: AppSpacing.xxl,
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -774,7 +786,7 @@ class _LibraryPageState extends State<LibraryPage> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    TextButton.icon(
+                    FilledButton.icon(
                       onPressed: () async {
                         final message = await controller.importAudioFiles();
                         if (message != null) _showMsg(message);
@@ -787,34 +799,36 @@ class _LibraryPageState extends State<LibraryPage> {
               ),
             ),
           // ── Category selector ─────────────────────────────────────────
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.screenInset,
-                AppSpacing.xxl,
-                AppSpacing.screenInset,
-                0,
-              ),
-              child: _CategoryTabs(
-                selected: controller.selectedCategory,
-                onSelected: (cat) {
-                  setState(() => _drillItem = null);
-                  controller.selectLibraryCategory(cat);
-                },
+          if (hasContent)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.screenInset,
+                  AppSpacing.xxl,
+                  AppSpacing.screenInset,
+                  0,
+                ),
+                child: _CategoryTabs(
+                  selected: controller.selectedCategory,
+                  onSelected: (cat) {
+                    setState(() => _drillItem = null);
+                    controller.selectLibraryCategory(cat);
+                  },
+                ),
               ),
             ),
-          ),
 
           // ── Content ───────────────────────────────────────────────────
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(
-              AppSpacing.screenInset,
-              AppSpacing.md,
-              AppSpacing.screenInset,
-              180,
+          if (hasContent)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(
+                AppSpacing.screenInset,
+                AppSpacing.md,
+                AppSpacing.screenInset,
+                180,
+              ),
+              sliver: contentSliver,
             ),
-            sliver: contentSliver,
-          ),
         ],
       ),
     );
@@ -839,14 +853,18 @@ class _RecentShelf extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.screenInset,
+          ),
           child: Text('Recently added', style: theme.textTheme.titleMedium),
         ),
         const SizedBox(height: 14),
         SizedBox(
           height: 160 + MediaQuery.textScalerOf(context).scale(30),
           child: ListView.separated(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.screenInset,
+            ),
             scrollDirection: Axis.horizontal,
             itemCount: recent.length,
             separatorBuilder: (_, _) => const SizedBox(width: 16),
@@ -1210,9 +1228,11 @@ class _TrackRow extends StatelessWidget {
                   : '—',
               style: textTheme.bodySmall?.copyWith(
                 color: scheme.onSurfaceVariant,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
             IconButton(
+              tooltip: 'More actions',
               onPressed: onMenu,
               icon: PhosphorIcon(AppIcons.more, size: 20),
               color: scheme.onSurfaceVariant,
@@ -1236,7 +1256,7 @@ class _AlbumCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    return GestureDetector(
+    return Pressable(
       onTap: onTap,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

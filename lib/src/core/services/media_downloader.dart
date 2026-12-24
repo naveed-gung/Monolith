@@ -196,8 +196,9 @@ class _StreamMediaDownloader implements MediaDownloader {
               // storage (Android 11+) refuses non-audio filenames like
               // `.part` inside public Music, so only the finished audio file
               // may ever touch the output directory.
-              activeDownload.staging ??= await Directory.systemTemp
-                  .createTemp('monolith_audio_');
+              activeDownload.staging ??= await Directory.systemTemp.createTemp(
+                'monolith_audio_',
+              );
               final stagingDir = activeDownload.staging!;
               File outputFile;
               if (needsExtraction) {
@@ -300,10 +301,7 @@ class _StreamMediaDownloader implements MediaDownloader {
         // directory when one is provided, never beside public audio.
         final artDir = request.artworkDirectory;
         activeDownload.artworkFile = File(
-          artworkPathForAudio(
-            completedFile.path,
-            artworkDirectory: artDir,
-          ),
+          artworkPathForAudio(completedFile.path, artworkDirectory: artDir),
         );
         if (artDir != null) {
           await Directory(artDir).create(recursive: true);
@@ -388,15 +386,10 @@ class _StreamMediaDownloader implements MediaDownloader {
 
   String _normalizeDownloadError(Object error) {
     final message = error.toString().trim();
-    final lower = message.toLowerCase();
-    if (lower.contains('403') ||
-        lower.contains('forbidden') ||
-        lower.contains('sign in to confirm you') ||
-        lower.contains('challenge request')) {
-      return 'YouTube refused this download (HTTP 403). Try again later or import the audio from Files.';
-    }
-
-    return 'Download failed: $message';
+    return youtubeRefusalMessage(message) ??
+        (error is TimeoutException
+            ? 'YouTube took too long to answer. Check your connection and retry.'
+            : 'Download failed: $message');
   }
 
   yt.AudioOnlyStreamInfo? _selectAudioStream(
@@ -624,7 +617,6 @@ class _StreamMediaDownloader implements MediaDownloader {
 
   String _channelUrl(yt.Video video) =>
       'https://www.youtube.com/channel/${video.channelId}';
-
 }
 
 class _UnsupportedMediaDownloader implements MediaDownloader {
@@ -672,6 +664,39 @@ class _UnsupportedMediaDownloader implements MediaDownloader {
   void dispose() {}
 }
 
+/// Explains a YouTube refusal, or returns null when [message] is not one.
+///
+/// Feeding a returned message back in yields the same message, so layers can
+/// each apply this without losing the reason.
+String? youtubeRefusalMessage(String message) {
+  final lower = message.toLowerCase();
+  if (lower.contains('sign in to confirm you')) {
+    return 'YouTube is asking this network to sign in to confirm you are not a bot. Try again later or import the audio from Files.';
+  }
+  if (lower.contains('403') ||
+      lower.contains('forbidden') ||
+      lower.contains('challenge request')) {
+    return 'YouTube blocks this song from being downloaded outside its own app (HTTP 403). Import the audio from Files instead.';
+  }
+  return null;
+}
+
+/// `getManifest` probes the first stream, which is a video, and on a 403
+/// retries for several seconds before discarding the audio streams too. The
+/// app only wants audio, so let the audio request itself decide.
+@visibleForTesting
+class AudioFirstYoutubeClient extends yt.YoutubeHttpClient {
+  AudioFirstYoutubeClient([super.httpClient]);
+
+  @override
+  Future<http.Response> head(Uri url, {Map<String, String>? headers}) async {
+    final response = await super.head(url, headers: headers);
+    return response.statusCode == HttpStatus.forbidden
+        ? http.Response('', HttpStatus.ok, request: response.request)
+        : response;
+  }
+}
+
 class _ActiveDownload {
   _ActiveDownload({required this.processId});
   final String processId;
@@ -689,7 +714,9 @@ class _ActiveDownload {
   }
 
   final Completer<void> cancellation = Completer<void>();
-  final yt.YoutubeExplode youtube = yt.YoutubeExplode();
+  final yt.YoutubeExplode youtube = yt.YoutubeExplode(
+    httpClient: AudioFirstYoutubeClient(),
+  );
   bool get cancelled => cancellation.isCompleted;
   void cancel() {
     if (!cancelled) cancellation.complete();
